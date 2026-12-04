@@ -1,0 +1,89 @@
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr, ValidationError
+
+from app.cli.create_superadmin import prompt
+from app.core.config import Settings
+from app.db.session import get_db_session
+from app.main import create_app
+from app.modules.auth.dependencies import get_platform_auth
+from app.modules.auth.tokens import AccessIdentity, PlatformTokens
+from app.modules.users.validation import normalize_email
+
+
+def test_production_requires_a_strong_jwt_secret():
+    with pytest.raises(ValidationError, match="required in production"):
+        Settings(app_env="production")
+    insecure = "a" * 44
+    with pytest.raises(ValidationError, match="randomly generated") as caught:
+        Settings(app_env="production", jwt_secret=SecretStr(insecure))
+    assert insecure not in str(caught.value)
+    with pytest.raises(ValidationError):
+        Settings(jwt_algorithm="none")
+
+
+def test_access_token_claims_and_expiry(signing_secret):
+    tokens = PlatformTokens(Settings(jwt_secret=SecretStr(signing_secret)))
+    user_id, session_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    expires_at = now + timedelta(days=7)
+    value = tokens.issue(user_id, session_id, now, expires_at)
+    assert tokens.decode(value) == AccessIdentity(user_id, session_id)
+    header, payload, signature = value.split(".")
+    tampered = ("A" if signature[0] != "A" else "B") + signature[1:]
+    assert tokens.decode(f"{header}.{payload}.{tampered}") is None
+    assert tokens.decode("malformed") is None
+    assert (
+        tokens.decode(
+            tokens.issue(user_id, session_id, now - timedelta(hours=1), expires_at)
+        )
+        is None
+    )
+    claims = jwt.decode(value, options={"verify_signature": False})
+    assert set(claims) == {"sub", "sid", "typ", "iss", "aud", "iat", "exp"}
+    for overrides in ({"aud": "organization"}, {"iss": "other"}, {"typ": "refresh"}):
+        forged = jwt.encode(
+            claims | overrides,
+            signing_secret,
+            algorithm="HS256",
+            headers={"typ": "sautiva-platform+jwt"},
+        )
+        assert tokens.decode(forged) is None
+
+
+def test_registration_input_and_production_confirmation(monkeypatch):
+    assert normalize_email("  STAFF@Example.COM  ") == "staff@example.com"
+    values = iter(["First", "Last", "staff@example.com", "cancel"])
+    monkeypatch.setattr("builtins.input", lambda _: next(values))
+    monkeypatch.setattr(
+        "app.cli.create_superadmin.getpass", lambda _: "sample long test password"
+    )
+    with pytest.raises(ValueError, match="was not confirmed"):
+        prompt("production")
+
+
+def test_validation_and_body_limits_never_echo_secrets():
+    app = create_app(Settings(app_env="development"))
+    app.dependency_overrides[get_platform_auth] = lambda: None
+    app.dependency_overrides[get_db_session] = lambda: None
+    with TestClient(app) as client:
+        for body in (
+            {"email": "wrong", "password": "never show this"},
+            {"email": "staff@example.com", "password": "s" * 129},
+        ):
+            response = client.post("/api/v1/platform/auth/login", json=body)
+            assert response.status_code == 422
+            assert response.json() == {"detail": "Invalid authentication request."}
+            assert response.headers["Cache-Control"] == "no-store"
+        large = client.post("/api/v1/platform/auth/login", content="x" * 4097)
+        assert large.status_code == 413
+        schema = client.get("/openapi.json").json()
+        assert schema["paths"]["/api/v1/platform/auth/me"]["get"]["security"]
+        assert (
+            "password_hash"
+            not in schema["components"]["schemas"]["PlatformProfile"]["properties"]
+        )
