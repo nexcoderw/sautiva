@@ -1,7 +1,7 @@
 from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
 
-MIN_PASSWORD_LENGTH = 15
+MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
 _password_hasher = PasswordHash.recommended()
 
