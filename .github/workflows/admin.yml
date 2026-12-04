@@ -1,0 +1,54 @@
+name: Admin CI
+
+"on":
+  pull_request:
+    branches: [main]
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Admin checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install locked npm workspace dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint --workspace admin
+      - name: Build
+        run: npm run build --workspace admin
+      - name: Check types
+        run: npm run typecheck --workspace admin
+      - name: Package release build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: >-
+          tar --exclude='admin/.next/cache' --exclude='admin/.next/diagnostics'
+          -czf admin-release.tar.gz
+          admin/.next admin/public admin/next.config.ts
+          admin/package.json organization/package.json
+          package.json package-lock.json
+      - name: Publish release artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: admin-${{ github.sha }}
+          path: admin-release.tar.gz
+          if-no-files-found: error
+          compression-level: 0
