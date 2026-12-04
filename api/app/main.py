@@ -1,9 +1,16 @@
+from asyncio import timeout
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI
+from asyncpg import InterfaceError, PostgresError  # type: ignore[import-untyped]
+from fastapi import APIRouter, FastAPI, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
+from app.db.session import Database
 
 API_NAME = "Sautiva API"
 API_VERSION = "0.1.0"
@@ -18,6 +25,12 @@ class ServiceInfo(BaseModel):
 
 class HealthStatus(BaseModel):
     status: Literal["healthy"] = Field(description="The API process is responsive.")
+
+
+class ReadinessStatus(BaseModel):
+    status: Literal["ready", "unavailable"] = Field(
+        description="Whether the API can reach PostgreSQL."
+    )
 
 
 @router.get(
@@ -40,12 +53,49 @@ async def health() -> HealthStatus:
     return HealthStatus(status="healthy")
 
 
+@router.get(
+    "/ready",
+    summary="Check API readiness",
+    description="Verify PostgreSQL connectivity with a bounded query.",
+    response_description="PostgreSQL is reachable.",
+    responses={503: {"model": ReadinessStatus, "description": "Database unavailable."}},
+)
+async def readiness(request: Request, response: Response) -> ReadinessStatus:
+    database: Database | None = request.app.state.database
+    if database is not None:
+        try:
+            async with (
+                timeout(database.ready_timeout),
+                database.engine.connect() as connection,
+            ):
+                await connection.execute(text("SELECT 1"))
+        except (OSError, SQLAlchemyError, PostgresError, InterfaceError):
+            # Probes can be public and frequent. Avoid logging driver error details.
+            pass
+        else:
+            return ReadinessStatus(status="ready")
+
+    response.status_code = 503
+    return ReadinessStatus(status="unavailable")
+
+
 def create_app(settings: Settings) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        database = Database.from_settings(settings)
+        app.state.database = database
+        try:
+            yield
+        finally:
+            if database is not None:
+                await database.engine.dispose()
+
     app = FastAPI(
         title=API_NAME,
         description="AI-powered customer service platform",
         version=API_VERSION,
         openapi_url="/openapi.json" if settings.expose_api_docs else None,
+        lifespan=lifespan,
     )
     app.include_router(router)
     return app
