@@ -26,19 +26,19 @@
 
 Every delivery that creates or edits code, tests, configuration, or documentation must include one copy-paste shell block for the user. Start with `git switch -c` when creating a branch, or `git switch` when switching to an existing work branch. Omit that step when the user is already on the intended branch. Start with an empty staging area. For each changed file, put `git add -- <path>` on its own line, then immediately put `git commit -m` with that file's unique message on the next line. Repeat the pair for every file before the push.
 
-When the destination is verified, continue with `git push -u` naming the remote and feature branch, then `gh pr create --title "…" --body "…"` with the prepared title and complete description inline. The PR targets `main` from the pushed branch. Use `--repo`, `--base main`, or `--head` when needed to identify those destinations explicitly. Include a summary and actual verification in the body, plus any relevant migration, configuration, rollout, or risk notes. Shell-quote the title and body so that Markdown and punctuation remain literal.
+When the destination is verified, continue with `git push -u` naming the remote and feature branch. If a PR still needs to be opened, follow the push with `gh pr create --title "…" --body "…"` with the prepared title and complete description inline. The PR targets `main` from the pushed branch. Use `--repo`, `--base main`, or `--head` when needed to identify those destinations explicitly. Include a summary and actual verification in the body, plus any relevant migration, configuration, rollout, or risk notes. Shell-quote the title and body so that Markdown and punctuation remain literal.
 
-Put each command on a new line. End every command line before the final command with `&&` and a single backslash (`&& \`) so the next command runs only after the previous one succeeds. Leave the final command without a continuation. If publishing prerequisites are missing, provide the available branch, staging, and commit commands and include the PR title and description as copyable text. State which publishing prerequisites are missing.
+Put each complete command on its own line. Do not use shell chaining operators or trailing backslash continuations. Run the commands in order and stop if a command fails. If publishing prerequisites are missing, provide the available branch, staging, and commit commands and include the PR title and description as copyable text. State which publishing prerequisites are missing.
 
 For example, with `origin` configured, `main` established as its default branch, and a new `docs/protect-main` branch:
 
 ```sh
-git switch -c docs/protect-main && \
-git add -- .agents/rules/git.md && \
-git commit -m "docs(agents): require passing CI/CD before merging to main" && \
-git add -- .agents/workflows/code-review.md && \
-git commit -m "docs(agents): add the merge gate to code review" && \
-git push -u origin docs/protect-main && \
+git switch -c docs/protect-main
+git add -- .agents/rules/git.md
+git commit -m "docs(agents): require passing CI/CD before merging to main"
+git add -- .agents/workflows/code-review.md
+git commit -m "docs(agents): add the merge gate to code review"
+git push -u origin docs/protect-main
 gh pr create --title "docs(agents): require passing CI/CD before merging to main" --body "Document the CI/CD requirement for merging into main in the Git rules and code review workflow. Verification: checked the example shell syntax."
 ```
 
