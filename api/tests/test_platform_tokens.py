@@ -123,8 +123,12 @@ def test_validation_and_body_limits_never_echo_secrets():
     app.dependency_overrides[get_db_session] = lambda: None
     with TestClient(app) as client:
         for body in (
-            {"email": "wrong", "password": "never show this"},
-            {"email": "staff@example.com", "password": "s" * 129},
+            {"email": "wrong", "password": "never show this", "totp_code": "123456"},
+            {
+                "email": "staff@example.com",
+                "password": "s" * 129,
+                "totp_code": "123456",
+            },
         ):
             response = client.post("/api/v1/platform/auth/login", json=body)
             assert response.status_code == 422
