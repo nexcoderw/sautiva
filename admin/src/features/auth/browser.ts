@@ -1,0 +1,33 @@
+"use client";
+
+type AuthAction = "login" | "logout" | "logout-all" | "change-password";
+
+export async function postAuth(action: AuthAction, body?: object) {
+  try {
+    const response = await fetch(`/api/auth/${action}`, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (response.ok) return { ok: true } as const;
+    const problem: unknown = await response.json();
+    if (
+      problem &&
+      typeof problem === "object" &&
+      "message" in problem &&
+      typeof problem.message === "string"
+    ) {
+      return { ok: false, message: problem.message } as const;
+    }
+  } catch {
+    // The request may have completed before the connection was lost.
+  }
+  return {
+    ok: false,
+    message:
+      "We couldn't confirm this action. Check your connection and try again.",
+  } as const;
+}
