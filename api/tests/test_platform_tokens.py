@@ -3,10 +3,12 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from asyncpg import InsufficientPrivilegeError, UndefinedTableError
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
+from sqlalchemy.exc import DBAPIError
 
-from app.cli.create_superadmin import prompt
+from app.cli.create_superadmin import prompt, provisioning_error_message
 from app.core.config import Settings
 from app.core.security import hash_password, verify_password
 from app.db.session import get_db_session
@@ -66,6 +68,23 @@ def test_registration_input_and_production_confirmation(monkeypatch):
     )
     with pytest.raises(ValueError, match="was not confirmed"):
         prompt("production")
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (InsufficientPrivilegeError, "SQLSTATE 42501"),
+        (UndefinedTableError, "SQLSTATE 42P01"),
+        (TimeoutError, "timed out"),
+    ],
+)
+def test_provisioning_diagnostics_hide_driver_details(error, expected):
+    failure = DBAPIError(
+        "private statement", {"credential": "private value"}, error("private message")
+    )
+    message = provisioning_error_message(failure)
+    assert expected in message
+    assert "private" not in message
 
 
 @pytest.mark.parametrize(
