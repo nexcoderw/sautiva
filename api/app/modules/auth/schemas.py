@@ -23,6 +23,7 @@ class AuthInput(BaseModel):
 class LoginRequest(AuthInput):
     email: NormalizedEmail
     password: PasswordInput
+    totp_code: Annotated[str, Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")]
 
 
 class RefreshRequest(AuthInput):

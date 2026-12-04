@@ -15,6 +15,7 @@ class AuditAction(StrEnum):
     LOGOUT_ALL = "LOGOUT_ALL"
     PASSWORD_CHANGED = "PASSWORD_CHANGED"
     SUPERADMIN_CREATED = "SUPERADMIN_CREATED"
+    MFA_ENROLLED = "MFA_ENROLLED"
 
 
 class PlatformAuditLog(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):

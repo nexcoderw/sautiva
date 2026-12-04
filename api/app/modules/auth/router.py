@@ -123,14 +123,18 @@ def client_info(request: Request) -> tuple[str | None, str | None]:
 @router.post(
     "/login",
     summary="Sign in as a platform superadmin",
-    description="Exchange email and password for a platform access token and a refresh token.",
+    description="Exchange email, password, and a fresh authenticator code for a platform token pair.",
     responses=body_errors | rate_errors,
 )
 async def login_endpoint(
     payload: LoginRequest, request: Request, auth: AuthService, db: DatabaseSession
 ) -> TokenPair:
     return await auth.login(
-        db, payload.email, payload.password.get_secret_value(), *client_info(request)
+        db,
+        payload.email,
+        payload.password.get_secret_value(),
+        payload.totp_code,
+        *client_info(request),
     )
 
 
