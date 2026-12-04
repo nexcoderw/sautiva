@@ -41,7 +41,7 @@ uv run --env-file .env.local alembic -x environment=development upgrade head --s
 uv run --env-file .env.local alembic -x environment=development current
 ```
 
-Offline SQL output validates the configured target without connecting. There are no schema revisions in this phase. When the first models are added, generate a revision against a disposable database, review the SQL and rollback or recovery procedure, and test it there. An authorized operator verifies the intended target and applies reviewed revisions through the deployment workflow. Keep migration credentials out of `alembic.ini`.
+Offline SQL output validates the configured target without connecting. Generate revisions against a disposable database, review the SQL and rollback or recovery procedure, and test it there. An authorized operator verifies the intended target and applies reviewed revisions through the deployment workflow. Keep migration credentials out of `alembic.ini`.
 
 ## Verify locally
 
@@ -53,3 +53,59 @@ uv run pytest
 ```
 
 To run the PostgreSQL integration tests locally, provision a disposable PostgreSQL server on a numeric loopback address and set `SAUTIVA_TEST_DATABASE_URL` to a URL for a fresh database named `sautiva_test_*`. The suite uses test-only settings, ignores the application database environment, and rejects remote hosts or other database names. The API workflow provisions its own disposable PostgreSQL service. [GitHub Actions service containers](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)
+
+## Platform superadmin authentication
+
+Set `JWT_SECRET` in the ignored environment file or deployment secret store to a cryptographically random secret of at least 32 bytes. Production requires it at startup. Use a different secret for each environment and keep the same value across workers in that environment. Development can start health endpoints without a key, and the auth endpoints then respond with 503.
+
+| Setting | Default |
+| --- | --- |
+| `JWT_ALGORITHM` | `HS256`, the permitted signing algorithm |
+| `JWT_ISSUER` | `sautiva-api` |
+| `JWT_AUDIENCE` | `sautiva-platform` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | 15, capped by the remaining session lifetime |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | 7 from the original login, including after rotation |
+| `AUTH_LOGIN_WINDOW_SECONDS` | 300 |
+| `AUTH_LOGIN_IP_LIMIT` | 20 attempts per IP per window |
+| `AUTH_LOGIN_EMAIL_LIMIT` | 5 login attempts per normalized email and 5 password-change attempts per authenticated user, counted separately per window |
+
+PostgreSQL accounts for login attempts across workers. Expired buckets are pruned in bounded batches. The API uses the ASGI client address; deployments behind proxies must configure Uvicorn to trust only the controlled proxy addresses. Keep auth request and response bodies out of proxy and application logs.
+
+### Apply the first schema revision
+
+Review the offline SQL, then verify upgrade and downgrade against a disposable PostgreSQL database. An operator can apply the reviewed revision to the approved development target using the following commands from `api/`. Check the Neon branch and direct migration URL before connecting.
+
+```sh
+uv run --env-file .env.local alembic -x environment=development upgrade head --sql
+uv run --env-file .env.local alembic -x environment=development current
+uv run --env-file .env.local alembic -x environment=development upgrade head
+```
+
+The initial revision creates global users, authentication sessions, platform audit logs, and login rate buckets. A user can have multiple token families, and a family retains its rotated token hashes to detect reuse until expiry. Audit records can have no actor, and store action, time, and optional user and session identifiers. Downgrading this revision drops the auth tables and their data. Apply production changes only through the operator-controlled release workflow.
+
+### Provision and test
+
+From `api/`, after applying the migration locally:
+
+```sh
+uv run --env-file .env.local python -m app.cli.create_superadmin --environment development
+```
+
+The CLI prompts for names, email, and a non-echoed password with confirmation. Passwords must have 15–128 characters. An existing account is preserved. Production provisioning is a separate invocation with the production environment selected and requires typing the production confirmation phrase. Provisioning supplies an email address without asserting mailbox verification.
+
+Start the API with `npm run dev:api` from the repository root. In local Swagger UI at `http://127.0.0.1:8000/docs`, call login, then use its access token to authorize `me`. Try a refresh, verify that the new access token succeeds, and finish by logging out. Run `uv run pytest` from `api/` for automation, with `SAUTIVA_TEST_DATABASE_URL` pointing to a fresh disposable database for integration tests.
+
+| Method and path under `/api/v1/platform/auth` | Credentials or JSON fields | Success |
+| --- | --- | --- |
+| `POST /login` | `email`, `password` | `200`, access and refresh token pair |
+| `POST /refresh` | `refresh_token` | `200`, replacement token pair |
+| `GET /me` | Bearer access token | `200`, current profile |
+| `POST /change-password` | Bearer access token plus `current_password` and `new_password` | `204`, every user session revoked |
+| `POST /logout` | Bearer access token | `204`, current session revoked |
+| `POST /logout-all` | Bearer access token | `204`, every user session revoked |
+
+A rotated token revokes the previous access session. Two simultaneous requests to refresh the same token can yield one token pair, after which the replay revokes that family. Clients must serialize refresh per session and require sign-in after replay. Invalid or expired credentials return 401, authenticated users with a disallowed platform role receive 403, invalid inputs return 422, and throttled credential attempts return 429 with `Retry-After`.
+
+### Future admin transport
+
+The API accepts Bearer access tokens and refresh tokens in JSON over a server-to-server connection. It sets no auth cookies and grants no cross-origin browser access. The future Next.js admin boundary should store API credentials server-side and expose only an opaque, host-scoped `HttpOnly` session cookie with `Secure` over HTTPS, an appropriate `SameSite` policy, and exact-origin checks and CSRF protection for browser writes. Neither API token belongs in browser storage. Give the organization portal separate sessions and membership authorization. Different localhost ports do not isolate cookies, so local integration needs distinct hostnames or equivalent server-side isolation.
