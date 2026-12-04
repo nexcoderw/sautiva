@@ -1,9 +1,10 @@
 import secrets
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from anyio import CapacityLimiter
 from anyio.to_thread import run_sync
+from cryptography.fernet import InvalidToken
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,7 @@ from app.core.security import hash_password, verify_password
 from app.modules.audit.models import AuditAction
 from app.modules.audit.service import record_platform_event
 from app.modules.auth.errors import AuthError, unauthorized
+from app.modules.auth.models import PlatformTotp
 from app.modules.auth.rate_limit import allow_attempts
 from app.modules.auth.schemas import TokenPair
 from app.modules.auth.sessions import (
@@ -23,6 +25,7 @@ from app.modules.auth.sessions import (
     verified_user,
 )
 from app.modules.auth.tokens import AccessIdentity, PlatformTokens
+from app.modules.auth.totp import TotpSecrets, matching_step
 from app.modules.users.models import User
 
 
@@ -30,6 +33,7 @@ class PlatformAuth:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.tokens = PlatformTokens(settings)
+        self.totp = TotpSecrets(settings)
         self.password_workers = CapacityLimiter(4)
         self.dummy_hash = ""
 
@@ -38,11 +42,29 @@ class PlatformAuth:
             hash_password, secrets.token_urlsafe(32), limiter=self.password_workers
         )
 
+    async def consume_totp(
+        self, db: AsyncSession, user_id: UUID, code: str, now: datetime
+    ) -> bool:
+        # The caller holds the user's row lock until the new session is committed.
+        factor = await db.get(PlatformTotp, user_id, populate_existing=True)
+        if factor is None:
+            return False
+        try:
+            secret = self.totp.decrypt(user_id, factor.encrypted_secret)
+        except InvalidToken:
+            raise AuthError(503, "Platform authentication unavailable.") from None
+        step = matching_step(secret, code, now, after=factor.last_used_step)
+        if step is None:
+            return False
+        factor.last_used_step = step
+        return True
+
     async def login(
         self,
         db: AsyncSession,
         email: str,
         password: str,
+        totp_code: str,
         ip_address: str | None,
         user_agent: str | None,
     ) -> TokenPair:
@@ -83,14 +105,15 @@ class PlatformAuth:
                 if valid and candidate_id is not None
                 else None
             )
+            now = datetime.now(UTC)
             if (
                 user is not None
                 and is_authorized(user)
                 and user.password_hash == known_hash
+                and await self.consume_totp(db, user.id, totp_code, now)
             ):
                 if rehash is not None:
                     user.password_hash = rehash
-                now = datetime.now(UTC)
                 user.last_login_at = now
                 session_id, pair = issue_session(
                     db,
