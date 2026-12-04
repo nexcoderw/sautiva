@@ -1,0 +1,35 @@
+[project]
+name = "api"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "anthropic>=2.17.0",
+    "asyncpg>=0.32.0",
+    "celery[redis]>=5.7.0",
+    "cryptography>=51.0.1",
+    "fastapi[standard]>=0.165.1",
+    "google-genai>=3.7.0",
+    "httpx>=0.29.0",
+    "langgraph>=1.2.25",
+    "openai>=3.63.0",
+    "pgvector>=0.5.1",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "pypdf>=7.2.0",
+    "python-docx>=1.2.0",
+    "python-dotenv>=1.2.4",
+    "redis>=8.2.0",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "tenacity>=9.1.4",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]
