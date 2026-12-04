@@ -8,9 +8,11 @@ from pydantic import SecretStr, ValidationError
 
 from app.cli.create_superadmin import prompt
 from app.core.config import Settings
+from app.core.security import hash_password, verify_password
 from app.db.session import get_db_session
 from app.main import create_app
 from app.modules.auth.dependencies import get_platform_auth
+from app.modules.auth.schemas import ChangePasswordRequest
 from app.modules.auth.tokens import AccessIdentity, PlatformTokens
 from app.modules.users.validation import normalize_email
 
@@ -64,6 +66,36 @@ def test_registration_input_and_production_confirmation(monkeypatch):
     )
     with pytest.raises(ValueError, match="was not confirmed"):
         prompt("production")
+
+
+@pytest.mark.parametrize(
+    ("length", "allowed"),
+    [(7, False), (8, True), (12, True), (128, True), (129, False)],
+)
+def test_new_password_length_is_shared_by_provisioning_and_password_changes(
+    monkeypatch, length, allowed
+):
+    password = ("Example9!" * 15)[:length]
+    values = iter(["First", "Last", "staff@example.com"])
+    monkeypatch.setattr("builtins.input", lambda _: next(values))
+    monkeypatch.setattr("app.cli.create_superadmin.getpass", lambda _: password)
+
+    if allowed:
+        assert prompt("development").password.get_secret_value() == password
+        payload = ChangePasswordRequest.model_validate(
+            {"current_password": "previous password", "new_password": password}
+        )
+        assert payload.new_password.get_secret_value() == password
+        assert verify_password(password, hash_password(password))[0]
+    else:
+        with pytest.raises(ValidationError):
+            prompt("development")
+        with pytest.raises(ValidationError):
+            ChangePasswordRequest.model_validate(
+                {"current_password": "previous password", "new_password": password}
+            )
+        with pytest.raises(ValueError, match="8–128 characters"):
+            hash_password(password)
 
 
 def test_validation_and_body_limits_never_echo_secrets():
