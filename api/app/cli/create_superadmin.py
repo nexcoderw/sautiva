@@ -1,5 +1,8 @@
 import argparse
 import asyncio
+import re
+import socket
+import ssl
 import sys
 import warnings
 from datetime import UTC, datetime
@@ -32,6 +35,30 @@ class SuperadminInput(BaseModel):
 
 class DuplicateUserError(Exception):
     pass
+
+
+def provisioning_error_message(error: Exception) -> str:
+    cause = getattr(error, "orig", error)
+    code = getattr(cause, "sqlstate", None)
+    if isinstance(code, str) and re.fullmatch(r"[A-Z0-9]{5}", code):
+        detail = {
+            "42501": "The database role lacks permission to create the account or its audit entry.",
+            "42P01": "An authentication table is missing. Check Alembic on the configured database.",
+            "42703": "The authentication schema does not match the application. Check the Alembic revision.",
+            "25006": "The database connection is read-only. Check that DATABASE_URL uses a writable endpoint.",
+            "28P01": "PostgreSQL rejected the configured database password.",
+            "28000": "PostgreSQL rejected the configured database role.",
+        }.get(code, "PostgreSQL rejected the provisioning operation.")
+        return f"Provisioning failed. {detail} (SQLSTATE {code})"
+    if isinstance(cause, ssl.SSLCertVerificationError):
+        return "Provisioning failed. Database TLS certificate verification failed."
+    if isinstance(cause, socket.gaierror):
+        return "Provisioning failed. The database hostname could not be resolved."
+    if isinstance(cause, TimeoutError):
+        return "Provisioning failed. The database operation timed out."
+    if isinstance(cause, OSError):
+        return "Provisioning failed. The database connection was interrupted."
+    return "Provisioning failed. Check the selected database and schema."
 
 
 async def create_superadmin(db: AsyncSession, details: SuperadminInput) -> None:
@@ -122,11 +149,8 @@ def main() -> int:
         print("Provisioning cancelled.", file=sys.stderr)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
-    except (SQLAlchemyError, PostgresError, InterfaceError, OSError):
-        print(
-            "Provisioning failed. Check the selected database and schema.",
-            file=sys.stderr,
-        )
+    except (SQLAlchemyError, PostgresError, InterfaceError, OSError) as exc:
+        print(provisioning_error_message(exc), file=sys.stderr)
     else:
         print("Platform superadmin created.")
         return 0
