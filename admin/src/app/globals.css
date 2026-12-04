@@ -1,13 +1,90 @@
 :root {
-  --background: #fff;
-  --foreground: #171717;
-}
+  color-scheme: light;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* Akiba's light palette; semantic colors remain distinct from the brand. */
+  --brand-50: color-mix(in srgb, var(--brand-700) 5%, white);
+  --brand-100: color-mix(in srgb, var(--brand-700) 9%, white);
+  --brand-200: color-mix(in srgb, var(--brand-700) 17%, white);
+  --brand-300: color-mix(in srgb, var(--brand-700) 34%, white);
+  --brand-500: color-mix(in srgb, var(--brand-700) 72%, white);
+  --brand-600: color-mix(in srgb, var(--brand-700) 86%, white);
+  --brand-700: #37353e;
+  --brand-800: #2c2a32;
+  --brand-900: #211f26;
+
+  --background: #fbfaff;
+  --foreground: #241d32;
+  --ui-surface: #ffffff;
+  --ui-subtle: #f7f5fa;
+  --ui-text: var(--foreground);
+  --ui-muted: #655b73;
+  --ui-border: #9685a6;
+  --ui-divider: #e9e2ef;
+  --ui-border-hover: #73568b;
+  --ui-primary: var(--brand-700);
+  --ui-primary-hover: var(--brand-800);
+  --ui-on-primary: #ffffff;
+  --ui-accent: var(--brand-100);
+  --ui-focus: var(--brand-700);
+  --ui-success: #166534;
+  --ui-success-surface: #edf8f0;
+  --ui-danger: #b42318;
+  --ui-on-danger: #ffffff;
+  --ui-danger-hover: #912018;
+  --ui-danger-surface: #fff0ed;
+  --ui-warning: #854d0e;
+  --ui-warning-surface: #fff6da;
+  --ui-info: #1d4ed8;
+  --ui-info-surface: #edf3ff;
+
+  /* One optimized variable font for headings, body and controls. */
+  --font-body:
+    var(--font-outfit), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-heading: var(--font-body);
+  --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --text-caption: 0.75rem;
+  --text-small: 0.8125rem;
+  --text-body: 1rem;
+  --text-control: 1rem;
+  --text-h1: clamp(1.875rem, 3vw, 2.75rem);
+  --text-h2: clamp(1.5rem, 2.5vw, 2rem);
+  --text-h3: clamp(1.25rem, 2vw, 1.5rem);
+  --text-h4: 1.125rem;
+  --text-h5: 1rem;
+  --text-h6: 0.875rem;
+  --text-display: clamp(2.25rem, 4.5vw, 4rem);
+  --leading-body: 1.6;
+  --leading-heading: 1.2;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+  --space-24: 6rem;
+  --ui-radius: 0.75rem;
+  --radius-panel: 1.25rem;
+  --radius-pill: 999px;
+  --control-height: 3rem;
+  --content-width: 80rem;
+  --gutter: clamp(1.25rem, 4vw, 3rem);
+  --shadow-panel: 0 1px 3px rgb(33 31 38 / 6%);
+  --ui-shadow: 0 12px 32px rgb(33 31 38 / 12%), 0 2px 6px rgb(33 31 38 / 6%);
+  --shadow-button: 0 3px 10px rgb(55 53 62 / 18%);
+  --layer-dropdown: 20;
+  --layer-toast: 1000;
+  --motion-fast: 150ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
 *,
@@ -16,13 +93,201 @@
   box-sizing: border-box;
 }
 
+html {
+  min-block-size: 100%;
+  background: var(--background);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
-  min-height: 100vh;
   display: flex;
   flex-direction: column;
+  min-block-size: 100svh;
   margin: 0;
   background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--ui-text);
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-body);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:where(h1, h2, h3, h4, h5, h6, p, figure, blockquote, ul, ol, dl, dd) {
+  margin: 0;
+}
+
+:where(h1, h2, h3, h4, h5, h6) {
+  color: var(--ui-text);
+  font-family: var(--font-heading);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-heading);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+:where(h1) {
+  font-size: var(--text-h1);
+}
+:where(h2) {
+  font-size: var(--text-h2);
+}
+:where(h3) {
+  font-size: var(--text-h3);
+}
+:where(h4) {
+  font-size: var(--text-h4);
+}
+:where(h5) {
+  font-size: var(--text-h5);
+}
+:where(h6) {
+  font-size: var(--text-h6);
+}
+
+:where(p, li, dt, dd, label) {
+  overflow-wrap: anywhere;
+}
+
+:where(ul, ol) {
+  padding-inline-start: var(--space-6);
+}
+
+:where(strong, b) {
+  font-weight: var(--weight-semibold);
+}
+
+:where(small) {
+  font-size: var(--text-small);
+}
+
+:where(code, kbd, samp, pre) {
+  font-family: var(--font-mono);
+}
+
+:where(pre) {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+:where(a) {
+  color: var(--ui-primary);
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.2em;
+}
+
+:where(a:hover) {
+  color: var(--ui-primary-hover);
+}
+
+:where(button, input, select, textarea) {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+
+:where(button) {
+  cursor: pointer;
+}
+
+:where(button:disabled) {
+  cursor: not-allowed;
+}
+
+:where(textarea) {
+  resize: vertical;
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--ui-muted);
+  opacity: 1;
+}
+
+:where(button, a, input, select, textarea) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(:focus-visible) {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 3px;
+}
+
+:where(img, video, canvas) {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+:where(svg) {
+  vertical-align: middle;
+}
+
+:where(table) {
+  border-collapse: collapse;
+  text-align: start;
+}
+
+:where(th) {
+  font-weight: var(--weight-semibold);
+}
+
+:where(hr) {
+  border: 0;
+  border-block-start: 1px solid var(--ui-divider);
+}
+
+::selection {
+  background: var(--brand-200);
+  color: var(--brand-900);
+}
+
+/* Shared accessibility and text utilities; component styling stays in modules. */
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: fixed;
+  inset-block-start: var(--space-4);
+  inset-inline-start: var(--space-4);
+  z-index: calc(var(--layer-toast) + 1);
+  transform: translateY(-200%);
+  border-radius: var(--ui-radius);
+  padding: var(--space-3) var(--space-4);
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.status-message,
+.text-muted {
+  color: var(--ui-muted);
+}
+
+.error-message {
+  color: var(--ui-danger);
+  font-size: var(--text-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  :where(:focus-visible) {
+    outline-color: Highlight;
+  }
 }

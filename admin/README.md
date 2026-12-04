@@ -1,36 +1,25 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sautiva Platform Administration
 
-## Getting Started
+## Local development
 
-First, run the development server:
+From the repository root, run the API and admin in separate terminals.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```sh
+npm run dev:api
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+```sh
+npm run dev:admin
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Open [Sautiva Admin](http://admin.localhost:4000/login). Sign in with a provisioned platform superadmin account and a fresh six-digit authenticator code. Use the API's `create_superadmin` and `enroll_superadmin_mfa` commands to provision new accounts.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The local configuration defaults to `http://admin.localhost:4000` and `http://127.0.0.1:8000`. Copy `.env.local.example` to `.env.local` to override them. Open the exact configured admin origin so the server can validate requests and scope its session cookie.
 
-## Learn More
+## Production
 
-To learn more about Next.js, take a look at the following resources:
+Set the server variables listed in `.env.production.example`. Use HTTPS for both origins and preserve the configured admin host at the proxy. Use a dedicated, private Upstash-compatible Redis database with read-after-write consistency for the admin sessions. The server uses `GET`, `SET` with expiry, and atomic `EVAL` compare-and-swap operations for refresh-token rotation across instances. Keep the Redis token in the deployment's secret store. The local in-process session store is for development only.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The admin browser receives an opaque HTTP-only cookie. API access and refresh tokens stay in the admin server's session store. The account, sign-out, sign-out-all, and password change screens use Sautiva's platform authentication API. Password changes sign out all sessions.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Workspace navigation matches Akiba Admin. Organization management, owner invitations, roles, users, subscriptions, and audit logs show an unavailable state until Sautiva exposes their platform APIs. Platform account creation and MFA enrollment use the operator CLI.
