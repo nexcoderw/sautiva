@@ -1,0 +1,184 @@
+/* Transparent: the page behind shows through; only the loader and text are drawn. */
+.screen {
+  position: fixed;
+  z-index: calc(var(--layer-toast) + 1);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  min-block-size: 100dvh;
+  overflow-y: auto;
+  padding-block: max(1rem, env(safe-area-inset-top))
+    max(1rem, env(safe-area-inset-bottom));
+  padding-inline: clamp(1rem, 4vw, 3rem);
+  background: transparent;
+}
+
+.content {
+  display: grid;
+  justify-items: center;
+  gap: 2rem;
+  max-inline-size: 24rem;
+  text-align: center;
+}
+
+/* ---------- Loader ---------- */
+.loader {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 5.5rem;
+  block-size: 5.5rem;
+  animation: rise 500ms var(--motion-ease) both;
+}
+
+/* Soft expanding ripple behind everything. */
+.halo {
+  position: absolute;
+  inset: 0.75rem;
+  border-radius: 50%;
+  background: var(--brand-200);
+  opacity: 0;
+  animation: halo 2.2s ease-out infinite;
+}
+
+.ringOuter,
+.ringInner {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.ringOuter {
+  inset: 0;
+  border: 2px solid var(--brand-100);
+  border-block-start-color: var(--ui-primary);
+  border-inline-end-color: var(--brand-500);
+  animation: spin 1.15s linear infinite;
+}
+
+/* Counter-rotating inner arc for depth. */
+.ringInner {
+  inset: 0.5rem;
+  border: 2px solid transparent;
+  border-block-end-color: var(--brand-300);
+  border-inline-start-color: var(--brand-500);
+  animation: spin 1.8s linear infinite reverse;
+}
+
+.mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 50%;
+  background: var(--ui-primary);
+  box-shadow: var(--shadow-button);
+  color: var(--ui-on-primary);
+  font-size: 1.5rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.06em;
+  line-height: 1;
+  animation: breathe 2s var(--motion-ease) infinite;
+}
+
+/* ---------- Copy ---------- */
+.copy {
+  display: grid;
+  gap: 0.375rem;
+  animation: rise 500ms var(--motion-ease) 120ms both;
+}
+
+.title {
+  color: var(--ui-text);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.message {
+  color: var(--ui-muted);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Keyframes ---------- */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes breathe {
+  50% {
+    transform: scale(0.93);
+  }
+}
+
+@keyframes halo {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- Responsive ---------- */
+@media (max-block-size: 36rem) {
+  .screen {
+    place-items: start center;
+  }
+
+  .content {
+    gap: 1.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader,
+  .copy,
+  .halo,
+  .ringOuter,
+  .ringInner,
+  .mark {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .halo {
+    display: none;
+  }
+
+  .ringOuter {
+    border-color: CanvasText;
+    border-block-start-color: Highlight;
+  }
+
+  .ringInner {
+    border-block-end-color: Highlight;
+  }
+
+  .mark {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    box-shadow: none;
+    color: CanvasText;
+  }
+}
