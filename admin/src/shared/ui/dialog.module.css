@@ -1,0 +1,140 @@
+/* The dialog box itself has no padding, so only clicks on ::backdrop target the element. */
+.dialog {
+  --dialog-width: 34rem;
+  inline-size: min(var(--dialog-width), calc(100% - var(--space-8)));
+  max-inline-size: none;
+  max-block-size: min(46rem, calc(100svh - var(--space-8)));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--ui-divider);
+  border-radius: var(--radius-panel);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow);
+  overflow: hidden;
+}
+.dialog[data-size="small"] {
+  --dialog-width: 27rem;
+}
+.dialog[data-size="large"] {
+  --dialog-width: 44rem;
+}
+.dialog[open] {
+  animation: enter 180ms var(--motion-ease);
+}
+/* Blur the page behind the modal only; the dialog surface itself stays solid. Older browsers do not
+   let ::backdrop inherit :root tokens, so the fallbacks repeat the token values. */
+.dialog::backdrop {
+  background: var(--backdrop, rgb(17 17 17 / 45%));
+  -webkit-backdrop-filter: blur(var(--backdrop-blur, 6px));
+  backdrop-filter: blur(var(--backdrop-blur, 6px));
+}
+@media (prefers-reduced-transparency: reduce) {
+  .dialog::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.surface {
+  display: flex;
+  flex-direction: column;
+  max-block-size: inherit;
+  min-inline-size: 0;
+}
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4) var(--space-4) var(--space-6);
+  border-block-end: 1px solid var(--ui-divider);
+}
+.heading {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding-block-start: var(--space-2);
+}
+.title {
+  font-size: var(--text-h4);
+}
+.description {
+  color: var(--ui-muted);
+  font-size: var(--text-small);
+}
+.body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  padding: var(--space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+  border-block-start: 1px solid var(--ui-divider);
+  background: var(--ui-subtle);
+}
+@media (min-width: 30rem) {
+  .footer {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 40rem) {
+  .dialog {
+    inline-size: min(var(--dialog-width), calc(100% - var(--space-4)));
+    max-block-size: min(46rem, calc(100dvh - var(--space-4)));
+  }
+  .header {
+    padding-inline-start: var(--space-4);
+  }
+  .body,
+  .footer {
+    padding-inline: var(--space-4);
+  }
+}
+.dialog[data-placement="right"] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  inline-size: min(var(--dialog-width), 100%);
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  margin: 0;
+  border-radius: var(--radius-panel) 0 0 var(--radius-panel);
+}
+.dialog[data-placement="right"] .surface {
+  block-size: 100%;
+}
+.dialog[data-placement="right"] :is(.header, .footer) {
+  flex-shrink: 0;
+}
+.dialog[data-placement="right"] .footer {
+  padding-block-end: max(var(--space-4), env(safe-area-inset-bottom));
+}
+.dialog[data-placement="right"][open] {
+  animation: enter-sheet 220ms var(--motion-ease);
+}
+@keyframes enter-sheet {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open],
+  .dialog[data-placement="right"][open] {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .dialog {
+    border-color: CanvasText;
+  }
+}
