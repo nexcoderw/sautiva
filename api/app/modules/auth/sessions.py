@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.audit.models import AuditAction
 from app.modules.audit.service import record_platform_event
 from app.modules.auth.errors import AuthError, unauthorized
-from app.modules.auth.models import AuthSession
+from app.modules.auth.models import AuthSession, PlatformTotp
 from app.modules.auth.schemas import TokenPair
 from app.modules.auth.tokens import (
     AccessIdentity,
@@ -53,9 +53,11 @@ async def verified_user(
     user = await db.scalar(
         select(User)
         .join(AuthSession, AuthSession.user_id == User.id)
+        .join(PlatformTotp, PlatformTotp.user_id == User.id)
         .where(
             User.id == identity.user_id,
             AuthSession.id == identity.session_id,
+            AuthSession.mfa_verified.is_(True),
             AuthSession.revoked_at.is_(None),
             AuthSession.expires_at > datetime.now(UTC),
         )
@@ -85,6 +87,7 @@ def issue_session(
             id=session_id,
             user_id=user_id,
             family_id=family_id,
+            mfa_verified=True,
             refresh_token_hash=digest_refresh_token(raw),
             ip_address=ip_address,
             user_agent=user_agent,
@@ -124,7 +127,9 @@ async def refresh(
             user is None
             or not is_authorized(user)
             or stored is None
+            or not stored.mfa_verified
             or stored.expires_at <= now
+            or await db.get(PlatformTotp, user.id) is None
         ):
             raise unauthorized()
         if stored.rotated_at is not None:
