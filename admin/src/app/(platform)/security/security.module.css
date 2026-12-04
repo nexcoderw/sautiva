@@ -1,0 +1,26 @@
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.panel {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-panel);
+  padding: clamp(1.125rem, 3vw, 2rem);
+  background: var(--ui-surface);
+}
+
+.panel h2 {
+  font-size: var(--text-h3);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.03em;
+}
+
+.panel p {
+  line-height: 1.6;
+}
