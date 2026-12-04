@@ -1,0 +1,59 @@
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+
+from app.core.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
+from app.modules.users.models import PlatformRole, UserStatus
+from app.modules.users.validation import NormalizedEmail
+
+PasswordInput = Annotated[
+    SecretStr, Field(min_length=1, max_length=MAX_PASSWORD_LENGTH)
+]
+NewPassword = Annotated[
+    SecretStr, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
+]
+
+
+class AuthInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+
+class LoginRequest(AuthInput):
+    email: NormalizedEmail
+    password: PasswordInput
+
+
+class RefreshRequest(AuthInput):
+    refresh_token: Annotated[SecretStr, Field(min_length=80, max_length=80)]
+
+
+class ChangePasswordRequest(AuthInput):
+    current_password: PasswordInput
+    new_password: NewPassword
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
+class PlatformProfile(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    first_name: str
+    last_name: str
+    email: str
+    platform_role: PlatformRole
+    status: UserStatus
+    email_verified_at: datetime | None
+    password_changed_at: datetime
+    last_login_at: datetime | None
+
+
+class AuthErrorResponse(BaseModel):
+    detail: str
