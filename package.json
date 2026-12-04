@@ -1,0 +1,33 @@
+{
+  "name": "sautiva",
+  "version": "0.1.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev:api": "cd api && uv run uvicorn app.main:app --reload --port 8000",
+    "dev:admin": "npm run dev --workspace admin",
+    "dev:organization": "npm run dev --workspace organization",
+    "dev": "concurrently -k -n API,ADMIN,ORG \"npm run dev:api\" \"npm run dev:admin\" \"npm run dev:organization\"",
+    "lint:api": "cd api && uv run ruff check .",
+    "format:api": "cd api && uv run ruff format .",
+    "test:api": "cd api && uv run pytest",
+    "lint:frontend": "npm run lint --workspaces",
+    "typecheck:frontend": "npm run typecheck --workspaces",
+    "build:frontend": "npm run build --workspaces"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "private": true,
+  "workspaces": [
+    "admin",
+    "organization"
+  ],
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "concurrently": "^10.1.0",
+    "prettier": "^3.10.2"
+  }
+}
