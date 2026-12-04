@@ -1,4 +1,7 @@
+import json
 import os
+import subprocess
+import sys
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -114,6 +117,37 @@ def refresh(client, token):
 
 def headers(pair):
     return {"Authorization": f"Bearer {pair['access_token']}"}
+
+
+def test_standalone_provisioning_creates_user_and_audit_event(client):
+    code = """
+import asyncio
+import sys
+
+from app.cli.create_superadmin import SuperadminInput, provision
+from app.core.config import Settings
+
+asyncio.run(provision(Settings(), SuperadminInput.model_validate_json(sys.stdin.read())))
+"""
+    subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=ALEMBIC_INI.parent,
+        input=json.dumps(
+            {
+                "first_name": "First",
+                "last_name": "Last",
+                "email": EMAIL,
+                "password": PASSWORD,
+            }
+        ),
+        text=True,
+        check=True,
+        timeout=15,
+    )
+    (event,) = audits(client)
+    assert event.action == AuditAction.SUPERADMIN_CREATED
+    assert event.actor_id is not None
+    assert login(client).status_code == 200
 
 
 def test_provisioning_normalizes_email_rejects_duplicates_and_audits(client):
