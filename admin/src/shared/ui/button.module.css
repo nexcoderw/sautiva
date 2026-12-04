@@ -1,0 +1,411 @@
+/* ---------- Base (primary) ---------- */
+.button {
+  --btn-bg: var(--ui-primary);
+  --btn-bg-hover: var(--ui-primary-hover);
+  --btn-glow: rgb(55 53 62 / 28%);
+
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 2.75rem;
+  min-block-size: 3rem;
+  max-inline-size: 100%;
+  padding: 1rem 1.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--btn-bg);
+  background-origin: border-box;
+  color: var(--ui-on-primary);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: var(--weight-semibold);
+  line-height: 1.5;
+  letter-spacing: 0.005em;
+  cursor: pointer;
+  box-shadow:
+    0 1px 2px rgb(33 31 38 / 20%),
+    0 6px 16px -6px var(--btn-glow),
+    inset 0 1px 0 rgb(255 255 255 / 22%);
+  transition:
+    transform 220ms var(--motion-ease),
+    box-shadow 260ms var(--motion-ease),
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Hover layer: the darker solid color fades in over the base color. */
+.button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--btn-bg-hover);
+  opacity: 0;
+  transition: opacity 260ms var(--motion-ease);
+}
+
+.button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow:
+    0 2px 4px rgb(33 31 38 / 18%),
+    0 14px 26px -8px var(--btn-glow),
+    inset 0 1px 0 rgb(255 255 255 / 28%);
+}
+
+.button:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+  box-shadow:
+    0 1px 2px rgb(33 31 38 / 22%),
+    0 3px 8px -4px var(--btn-glow),
+    inset 0 2px 4px rgb(0 0 0 / 14%);
+  transition-duration: 90ms;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 3px;
+}
+
+/* ---------- Variants ---------- */
+.button[data-variant="secondary"] {
+  --btn-bg: var(--ui-surface);
+  --btn-bg-hover: var(--brand-50);
+  --btn-glow: rgb(55 53 62 / 16%);
+
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  box-shadow: var(--shadow-panel);
+}
+
+.button[data-variant="secondary"]:hover:not(:disabled) {
+  border-color: var(--ui-border-hover);
+  color: var(--ui-primary);
+  box-shadow:
+    0 2px 4px rgb(33 31 38 / 8%),
+    0 12px 22px -10px var(--btn-glow);
+}
+
+.button[data-variant="ghost"] {
+  --btn-bg: transparent;
+  --btn-bg-hover: var(--ui-accent);
+
+  color: var(--ui-text);
+  box-shadow: none;
+}
+
+.button[data-variant="ghost"]:hover:not(:disabled) {
+  color: var(--ui-primary);
+  box-shadow: none;
+}
+
+.button[data-variant="danger"] {
+  --btn-bg: var(--ui-danger);
+  --btn-bg-hover: var(--ui-danger-hover);
+  --btn-glow: rgb(180 35 24 / 30%);
+
+  color: var(--ui-on-danger);
+  box-shadow:
+    0 1px 2px rgb(100 20 12 / 25%),
+    0 6px 16px -6px var(--btn-glow),
+    inset 0 1px 0 rgb(255 255 255 / 20%);
+}
+
+.button[data-variant="danger"]:focus-visible {
+  outline-color: var(--ui-danger);
+}
+
+/* ---------- Sizes ---------- */
+.button[data-size="sm"] {
+  min-block-size: 2.75rem;
+  padding: 0.625rem 1.25rem;
+  font-size: 0.8125rem;
+}
+
+.button[data-size="lg"] {
+  min-block-size: 3.5rem;
+  padding: 1rem 2.25rem;
+  font-size: 1rem;
+}
+
+.button[data-full-width] {
+  inline-size: 100%;
+}
+
+/* ---------- Disabled / pending ---------- */
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+.button[data-pending] {
+  cursor: progress;
+  opacity: 1;
+}
+
+/* ---------- Light sweep ---------- */
+.shine {
+  display: var(--button-shine-display, block);
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.shine::before {
+  content: "";
+  position: absolute;
+  inset-block: -10%;
+  inset-inline-start: 0;
+  inline-size: 45%;
+  background: linear-gradient(
+    105deg,
+    transparent,
+    rgb(255 255 255 / 38%),
+    transparent
+  );
+  transform: translateX(-140%) skewX(-20deg);
+}
+
+.button:hover:not(:disabled):not([data-pending]) .shine::before {
+  transform: translateX(340%) skewX(-20deg);
+  transition: transform 750ms var(--motion-ease);
+}
+
+.button[data-variant="secondary"] .shine::before,
+.button[data-variant="ghost"] .shine::before {
+  background: linear-gradient(
+    105deg,
+    transparent,
+    rgb(122 71 197 / 16%),
+    transparent
+  );
+}
+
+/* While working, the sweep loops to show progress. */
+.button[data-pending] .shine::before {
+  animation: sweep 1.4s var(--motion-ease) infinite;
+}
+
+/* ---------- Content ---------- */
+.content {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.label {
+  min-inline-size: 0;
+}
+
+.button[data-pending] .content {
+  visibility: hidden;
+}
+
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  transition: transform 260ms var(--motion-ease);
+}
+
+.icon svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.button:hover:not(:disabled) .icon {
+  transform: translateX(3px);
+}
+
+.button:active:not(:disabled) .icon {
+  transform: translateX(1px) scale(0.92);
+}
+
+/* ---------- Loading ---------- */
+.loading {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+  visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.button[data-pending] .loading {
+  visibility: visible;
+}
+
+/* Three orbiting beads use transform/opacity only and occupy the icon's footprint. */
+.orbit {
+  position: relative;
+  flex: 0 0 1.25rem;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.button[data-pending] .orbit {
+  animation: orbit 1.2s linear infinite;
+}
+
+.orbit > span {
+  position: absolute;
+  inline-size: 0.3125rem;
+  block-size: 0.3125rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.orbit > span:nth-child(1) {
+  inset-block-start: 0;
+  inset-inline-start: 0.46875rem;
+}
+
+.orbit > span:nth-child(2) {
+  inset-block-end: 0.125rem;
+  inset-inline-end: 0.0625rem;
+  opacity: 0.6;
+}
+
+.orbit > span:nth-child(3) {
+  inset-block-end: 0.125rem;
+  inset-inline-start: 0.0625rem;
+  opacity: 0.3;
+}
+
+/* ---------- Error ---------- */
+.button[data-failed] {
+  animation: shake 400ms var(--motion-ease) 1;
+}
+
+/* ---------- Keyframes ---------- */
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  to {
+    transform: translateX(340%) skewX(-20deg);
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    translate: 0;
+  }
+  20% {
+    translate: -6px;
+  }
+  40% {
+    translate: 5px;
+  }
+  60% {
+    translate: -3px;
+  }
+  80% {
+    translate: 2px;
+  }
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 30rem) {
+  .button {
+    padding-inline: 1.375rem;
+  }
+
+  .button[data-size="lg"] {
+    padding-inline: 1.75rem;
+  }
+}
+
+/* Touch: no sticky hover lift, keep the press feedback. */
+@media (hover: none) {
+  .button:hover:not(:disabled) {
+    transform: none;
+  }
+
+  .button:hover:not(:disabled) .icon {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .button::before,
+  .icon,
+  .error {
+    transition: none;
+    animation: none;
+  }
+
+  .button:hover:not(:disabled),
+  .button:active:not(:disabled) {
+    transform: none;
+  }
+
+  .button:hover:not(:disabled) .icon,
+  .button:active:not(:disabled) .icon {
+    transform: none;
+  }
+
+  .shine {
+    display: none;
+  }
+
+  .button[data-failed] {
+    animation: none;
+  }
+
+  .button[data-pending] .orbit {
+    animation: none;
+  }
+}
+
+/* Windows High Contrast: gradients and shadows are removed, so use system colors. */
+@media (forced-colors: active) {
+  .button {
+    border-color: ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  .button::before,
+  .shine {
+    display: none;
+  }
+
+  .button:disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  .button:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .orbit > span {
+    background: ButtonText;
+  }
+}
