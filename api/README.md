@@ -56,7 +56,7 @@ To run the PostgreSQL integration tests locally, provision a disposable PostgreS
 
 ## Platform superadmin authentication
 
-Set `JWT_SECRET` in the ignored environment file or deployment secret store to a cryptographically random secret of at least 32 bytes. Production requires it at startup. Use a different secret for each environment and keep the same value across workers in that environment. Development can start health endpoints without a key, and the auth endpoints then respond with 503.
+Set `JWT_SECRET` in the ignored environment file or deployment secret store to a cryptographically random secret of at least 32 bytes. Production requires it at startup. Use a different secret for each environment and keep the same value across workers in that environment. Set a separate Fernet key in `AUTH_MFA_ENCRYPTION_KEY` in every environment that serves platform authentication. The health endpoints can run without the MFA key, and auth endpoints then return 503.
 
 | Setting | Default |
 | --- | --- |
@@ -69,7 +69,7 @@ Set `JWT_SECRET` in the ignored environment file or deployment secret store to a
 | `AUTH_LOGIN_IP_LIMIT` | 20 attempts per IP per window |
 | `AUTH_LOGIN_EMAIL_LIMIT` | 5 login attempts per normalized email and 5 password-change attempts per authenticated user, counted separately per window |
 
-PostgreSQL accounts for login attempts across workers. Expired buckets are pruned in bounded batches. The API uses the ASGI client address; deployments behind proxies must configure Uvicorn to trust only the controlled proxy addresses. Keep auth request and response bodies out of proxy and application logs.
+PostgreSQL accounts for login attempts across workers and atomically rejects reuse of an accepted authenticator time step. Seeds are encrypted at rest with the separate MFA key. Expired buckets are pruned in bounded batches. The API uses the ASGI client address; deployments behind proxies must configure Uvicorn to trust only the controlled proxy addresses. Keep auth request and response bodies out of proxy and application logs.
 
 ### Apply the first schema revision
 
@@ -93,11 +93,21 @@ uv run --env-file .env.local python -m app.cli.create_superadmin --environment d
 
 The CLI prompts for names, email, and a non-echoed password with confirmation. New passwords must have 8–128 characters for both provisioning and password changes. An existing account is preserved. Production provisioning is a separate invocation with the production environment selected and requires typing the production confirmation phrase. Provisioning supplies an email address without asserting mailbox verification.
 
-Start the API with `npm run dev:api` from the repository root. In local Swagger UI at `http://127.0.0.1:8000/docs`, call login, then use its access token to authorize `me`. Try a refresh, verify that the new access token succeeds, and finish by logging out. Run `uv run pytest` from `api/` for automation, with `SAUTIVA_TEST_DATABASE_URL` pointing to a fresh disposable database for integration tests.
+After applying revision `20261204_02`, enroll the existing superadmin from an interactive terminal in `api/`:
+
+```sh
+uv run --env-file .env.local python -m app.cli.enroll_superadmin_mfa --environment development
+```
+
+Enter the account's current password. Add the displayed setup key to an authenticator app as a time-based entry and confirm it with a six-digit code. Keep the setup key private. Production enrollment requires its explicit environment and a confirmation phrase. Enrollment refuses to replace an existing authenticator. Keep the encryption key available across deployments. This release has no self-service MFA reset or recovery codes.
+
+Stop old API workers before enabling the MFA release. The migration revokes existing password-only sessions, and the new API rejects sessions without recorded MFA verification. Downgrade stops if the audit log contains enrollment events, preserving the history.
+
+Start the API with `npm run dev:api` from the repository root. Wait for the next authenticator code after enrollment. In local Swagger UI at `http://127.0.0.1:8000/docs`, call login with the fresh code, then use its access token to authorize `me`. Try a refresh, verify that the new access token succeeds, and finish by logging out. Run `uv run pytest` from `api/` for automation, with `SAUTIVA_TEST_DATABASE_URL` pointing to a fresh disposable database for integration tests.
 
 | Method and path under `/api/v1/platform/auth` | Credentials or JSON fields | Success |
 | --- | --- | --- |
-| `POST /login` | `email`, `password` | `200`, access and refresh token pair |
+| `POST /login` | `email`, `password`, six-digit `totp_code` | `200`, access and refresh token pair |
 | `POST /refresh` | `refresh_token` | `200`, replacement token pair |
 | `GET /me` | Bearer access token | `200`, current profile |
 | `POST /change-password` | Bearer access token plus `current_password` and `new_password` | `204`, every user session revoked |
