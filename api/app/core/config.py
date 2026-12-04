@@ -1,7 +1,7 @@
 from ipaddress import ip_address
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -50,8 +50,19 @@ def _parse_database_url(secret: SecretStr, variable: str) -> URL:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(hide_input_in_errors=True)
 
-    app_env: str = "production"
+    app_env: str = "unconfigured"
     api_docs_enabled: bool = True
+    jwt_secret: SecretStr | None = None
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    jwt_issuer: Annotated[str, Field(min_length=1, max_length=256)] = "sautiva-api"
+    jwt_audience: Annotated[str, Field(min_length=1, max_length=256)] = (
+        "sautiva-platform"
+    )
+    access_token_expire_minutes: Annotated[int, Field(ge=1, le=30)] = 15
+    refresh_token_expire_days: Annotated[int, Field(ge=1, le=30)] = 7
+    auth_login_window_seconds: Annotated[int, Field(ge=30, le=3600)] = 300
+    auth_login_ip_limit: Annotated[int, Field(ge=1, le=200)] = 20
+    auth_login_email_limit: Annotated[int, Field(ge=1, le=50)] = 5
     database_url: SecretStr | None = None
     database_direct_url: SecretStr | None = None
     database_env: Literal["development", "production", "test"] | None = None
@@ -73,6 +84,31 @@ class Settings(BaseSettings):
     @property
     def expose_api_docs(self) -> bool:
         return self.api_docs_enabled and self.environment == "development"
+
+    @field_validator("jwt_issuer", "jwt_audience")
+    @classmethod
+    def validate_jwt_label(cls, value: str) -> str:
+        if not value.strip() or value != value.strip():
+            raise ValueError(
+                "JWT issuer and audience must be non-blank without surrounding whitespace."
+            )
+        return value
+
+    @model_validator(mode="after")
+    def validate_auth_settings(self) -> Self:
+        secret = self.jwt_secret.get_secret_value() if self.jwt_secret else ""
+        if not secret:
+            if self.environment == "production":
+                raise ValueError("JWT_SECRET is required in production.")
+        elif (
+            len(secret.encode()) < 32
+            or len(set(secret)) < 12
+            or secret != secret.strip()
+        ):
+            raise ValueError(
+                "JWT_SECRET must be a randomly generated value of at least 32 bytes."
+            )
+        return self
 
     @model_validator(mode="after")
     def validate_database_target(self) -> Self:

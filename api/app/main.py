@@ -11,6 +11,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
 from app.db.session import Database
+from app.modules.auth.router import router as platform_auth_router
+from app.modules.auth.service import PlatformAuth
 
 API_NAME = "Sautiva API"
 API_VERSION = "0.1.0"
@@ -85,6 +87,10 @@ def create_app(settings: Settings) -> FastAPI:
         database = Database.from_settings(settings)
         app.state.database = database
         try:
+            auth = PlatformAuth(settings) if settings.jwt_secret and database else None
+            if auth is not None:
+                await auth.initialize()
+            app.state.platform_auth = auth
             yield
         finally:
             if database is not None:
@@ -98,6 +104,7 @@ def create_app(settings: Settings) -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(router)
+    app.include_router(platform_auth_router)
     return app
 
 

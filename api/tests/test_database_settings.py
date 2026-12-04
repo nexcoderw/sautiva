@@ -12,9 +12,10 @@ RUNTIME_HOST = "ep-sautiva-pooler.us-east-2.aws.neon.tech"
 DIRECT_HOST = "ep-sautiva.us-east-2.aws.neon.tech"
 
 
-def neon_settings(**changes):
+def neon_settings(signing_secret, **changes):
     values = {
         "app_env": "production",
+        "jwt_secret": SecretStr(signing_secret),
         "database_env": "production",
         "database_expected_host": DIRECT_HOST,
         "database_expected_name": "sautiva",
@@ -28,15 +29,15 @@ def neon_settings(**changes):
     return Settings(**(values | changes))
 
 
-def test_missing_urls_allow_liveness_but_not_a_database_connection():
-    settings = Settings(app_env="production")
+def test_missing_urls_allow_liveness_but_not_a_database_connection(signing_secret):
+    settings = Settings(app_env="production", jwt_secret=SecretStr(signing_secret))
     assert settings.database_connection_url() is None
     assert settings.database_connection_url(direct=True) is None
     assert not settings.expose_api_docs
 
 
-def test_neon_urls_use_asyncpg_and_do_not_expose_secrets():
-    settings = neon_settings()
+def test_neon_urls_use_asyncpg_and_do_not_expose_secrets(signing_secret):
+    settings = neon_settings(signing_secret)
     runtime = settings.database_connection_url()
     direct = settings.database_connection_url(direct=True)
     assert runtime.drivername == direct.drivername == "postgresql+asyncpg"
@@ -89,9 +90,11 @@ def test_neon_urls_use_asyncpg_and_do_not_expose_secrets():
         ),
     ],
 )
-def test_invalid_settings_are_rejected_without_credentials(overrides, message):
+def test_invalid_settings_are_rejected_without_credentials(
+    overrides, message, signing_secret
+):
     with pytest.raises(ValidationError, match=message) as caught:
-        neon_settings(**overrides)
+        neon_settings(signing_secret, **overrides)
     assert TEST_PASSWORD not in str(caught.value)
 
 
@@ -111,8 +114,10 @@ def test_tests_require_a_disposable_loopback_database(host, name):
 
 
 @pytest.mark.asyncio
-async def test_engines_use_verified_tls_and_appropriate_pools(monkeypatch):
-    settings = neon_settings()
+async def test_engines_use_verified_tls_and_appropriate_pools(
+    monkeypatch, signing_secret
+):
+    settings = neon_settings(signing_secret)
     pooled = settings.database_connection_url()
     direct = settings.database_connection_url(direct=True)
     from app.db import session

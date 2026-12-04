@@ -1,0 +1,371 @@
+import os
+from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import inspect, select, update
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError, IntegrityError
+
+from alembic import command
+from app.cli.create_superadmin import (
+    DuplicateUserError,
+    SuperadminInput,
+    create_superadmin,
+)
+from app.core.config import Settings
+from app.core.security import verify_password
+from app.main import create_app
+from app.modules.audit.models import AuditAction, PlatformAuditLog
+from app.modules.auth.models import AuthSession
+from app.modules.auth.tokens import digest_refresh_token, refresh_session_id
+from app.modules.users.models import PlatformRole, User, UserStatus
+
+PREFIX = "/api/v1/platform/auth"
+EMAIL = "operator@example.com"
+PASSWORD = "test-only operator password"
+NEW_PASSWORD = "different test-only password"
+ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+
+
+@pytest.fixture
+def migration_target(signing_secret, monkeypatch):
+    raw = os.getenv("SAUTIVA_TEST_DATABASE_URL")
+    if not raw:
+        pytest.skip(
+            "Set SAUTIVA_TEST_DATABASE_URL to a disposable PostgreSQL database."
+        )
+    try:
+        url = make_url(raw)
+    except (ArgumentError, ValueError):
+        pytest.fail(
+            "SAUTIVA_TEST_DATABASE_URL must be a PostgreSQL URL.", pytrace=False
+        )
+    for key, value in {
+        "APP_ENV": "test",
+        "DATABASE_ENV": "test",
+        "DATABASE_URL": raw,
+        "DATABASE_EXPECTED_HOST": url.host or "",
+        "DATABASE_EXPECTED_NAME": url.database or "",
+        "DATABASE_SSL_MODE": "disable",
+        "JWT_SECRET": signing_secret,
+    }.items():
+        monkeypatch.setenv(key, value)
+    settings = Settings()
+    config = Config(ALEMBIC_INI, cmd_opts=Namespace(x=["environment=test"]))
+    return settings, config
+
+
+@pytest.fixture
+def client(migration_target):
+    settings, config = migration_target
+    command.upgrade(config, "head")
+    try:
+        with TestClient(
+            create_app(settings), client=("127.0.0.2", 58000)
+        ) as test_client:
+            yield test_client
+    finally:
+        command.downgrade(config, "base")
+
+
+def details(email=EMAIL, password=PASSWORD):
+    return SuperadminInput(
+        first_name="First", last_name="Last", email=email, password=SecretStr(password)
+    )
+
+
+def provision(client, email=EMAIL, password=PASSWORD):
+    async def create_user():
+        async with client.app.state.database.sessions() as db:
+            await create_superadmin(db, details(email, password))
+
+    client.portal.call(create_user)
+
+
+def set_user(client, **changes):
+    async def update_user():
+        async with client.app.state.database.sessions.begin() as db:
+            await db.execute(update(User).where(User.email == EMAIL).values(**changes))
+
+    client.portal.call(update_user)
+
+
+def audits(client):
+    async def entries():
+        async with client.app.state.database.sessions() as db:
+            return list(await db.scalars(select(PlatformAuditLog)))
+
+    return client.portal.call(entries)
+
+
+def login(client, email=EMAIL, password=PASSWORD):
+    return client.post(f"{PREFIX}/login", json={"email": email, "password": password})
+
+
+def refresh(client, token):
+    return client.post(f"{PREFIX}/refresh", json={"refresh_token": token})
+
+
+def headers(pair):
+    return {"Authorization": f"Bearer {pair['access_token']}"}
+
+
+def test_provisioning_normalizes_email_rejects_duplicates_and_audits(client):
+    provision(client, "OPERATOR@EXAMPLE.COM")
+    with pytest.raises(DuplicateUserError):
+        provision(client, password=NEW_PASSWORD)
+
+    async def inspect_user():
+        async with client.app.state.database.sessions() as db:
+            user = await db.scalar(select(User))
+            assert user.email == EMAIL
+            assert user.platform_role == PlatformRole.SUPER_ADMIN
+            assert user.status == UserStatus.ACTIVE
+            assert user.email_verified_at is None
+            assert user.password_hash.startswith("$argon2id$")
+            assert verify_password(PASSWORD, user.password_hash)[0]
+            assert not verify_password(NEW_PASSWORD, user.password_hash)[0]
+            assert user.created_at.utcoffset() == timedelta(0)
+            with pytest.raises(IntegrityError):
+                db.add(
+                    User(
+                        first_name="Other",
+                        last_name="User",
+                        email="OPERATOR@EXAMPLE.COM",
+                        password_hash=user.password_hash,
+                        password_changed_at=datetime.now(UTC),
+                    )
+                )
+                await db.flush()
+
+    client.portal.call(inspect_user)
+    (event,) = audits(client)
+    assert event.action == AuditAction.SUPERADMIN_CREATED
+    assert event.actor_id is not None
+
+
+def test_login_profile_and_token_storage(client):
+    provision(client)
+    assert client.get(f"{PREFIX}/me").status_code == 401
+    response = login(client, "OPERATOR@EXAMPLE.COM")
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    pair = response.json()
+    assert pair["expires_in"] == 900
+    profile = client.get(f"{PREFIX}/me", headers=headers(pair)).json()
+    assert profile["email"] == EMAIL
+    assert profile["platform_role"] == "SUPER_ADMIN"
+    assert profile["last_login_at"]
+    assert "password_hash" not in profile
+
+    async def check_hash():
+        async with client.app.state.database.sessions() as db:
+            session = await db.get(
+                AuthSession, refresh_session_id(pair["refresh_token"])
+            )
+            assert session.refresh_token_hash == digest_refresh_token(
+                pair["refresh_token"]
+            )
+            assert session.ip_address is not None
+
+    client.portal.call(check_hash)
+    assert AuditAction.LOGIN_SUCCEEDED in {event.action for event in audits(client)}
+    set_user(client, platform_role=PlatformRole.ADMIN)
+    assert client.get(f"{PREFIX}/me", headers=headers(pair)).status_code == 403
+    set_user(client, status=UserStatus.SUSPENDED)
+    assert client.get(f"{PREFIX}/me", headers=headers(pair)).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("changes", "email", "password"),
+    [
+        ({}, EMAIL, "wrong password"),
+        ({}, "nobody@example.com", PASSWORD),
+        ({"status": UserStatus.INACTIVE}, EMAIL, PASSWORD),
+        ({"status": UserStatus.SUSPENDED}, EMAIL, PASSWORD),
+        ({"platform_role": None}, EMAIL, PASSWORD),
+        ({"platform_role": PlatformRole.ADMIN}, EMAIL, PASSWORD),
+        ({"platform_role": PlatformRole.SUPPORT}, EMAIL, PASSWORD),
+    ],
+)
+def test_login_failures_are_generic(client, changes, email, password):
+    provision(client)
+    if changes:
+        set_user(client, **changes)
+    response = login(client, email, password)
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid credentials."}
+    (failed,) = (
+        event for event in audits(client) if event.action == AuditAction.LOGIN_FAILED
+    )
+    assert failed.actor_id is None
+
+
+def test_rotate_and_detect_reuse_without_revoking_other_families(client):
+    provision(client)
+    first = login(client).json()
+    other_family = login(client).json()
+    session_prefix, secret = first["refresh_token"].split(".")
+    wrong_prefix = "B" if secret[0] == "A" else "A"
+    forged = f"{session_prefix}.{wrong_prefix}{secret[1:]}"
+    assert refresh(client, forged).status_code == 401
+    assert client.get(f"{PREFIX}/me", headers=headers(first)).status_code == 200
+    rotated = refresh(client, first["refresh_token"])
+    assert rotated.status_code == 200
+    replacement = rotated.json()
+    assert replacement["refresh_token"] != first["refresh_token"]
+    assert client.get(f"{PREFIX}/me", headers=headers(first)).status_code == 401
+    assert client.get(f"{PREFIX}/me", headers=headers(replacement)).status_code == 200
+    assert refresh(client, first["refresh_token"]).status_code == 401
+    assert client.get(f"{PREFIX}/me", headers=headers(replacement)).status_code == 401
+    assert refresh(client, replacement["refresh_token"]).status_code == 401
+    assert client.get(f"{PREFIX}/me", headers=headers(other_family)).status_code == 200
+    assert AuditAction.REFRESH_REUSE in {event.action for event in audits(client)}
+
+
+def test_concurrent_refresh_can_rotate_only_once(client):
+    provision(client)
+    original = login(client).json()
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = [
+            workers.submit(refresh, client, original["refresh_token"]) for _ in range(2)
+        ]
+        responses = [future.result() for future in results]
+    assert sorted(response.status_code for response in responses) == [200, 401]
+    issued = next(
+        response.json() for response in responses if response.status_code == 200
+    )
+    assert refresh(client, issued["refresh_token"]).status_code == 401
+    assert [event.action for event in audits(client)].count(
+        AuditAction.REFRESH_REUSE
+    ) == 1
+
+
+def test_expired_sessions_and_logout_scopes(client):
+    provision(client)
+    expired = login(client).json()
+    first = login(client).json()
+    other = login(client).json()
+
+    async def expire():
+        async with client.app.state.database.sessions.begin() as db:
+            await db.execute(
+                update(AuthSession)
+                .where(AuthSession.id == refresh_session_id(expired["refresh_token"]))
+                .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+            )
+
+    client.portal.call(expire)
+    assert refresh(client, expired["refresh_token"]).status_code == 401
+    assert client.get(f"{PREFIX}/me", headers=headers(expired)).status_code == 401
+    assert client.post(f"{PREFIX}/logout", headers=headers(first)).status_code == 204
+    assert refresh(client, first["refresh_token"]).status_code == 401
+    assert client.get(f"{PREFIX}/me", headers=headers(other)).status_code == 200
+    assert (
+        client.post(f"{PREFIX}/logout-all", headers=headers(other)).status_code == 204
+    )
+    assert refresh(client, other["refresh_token"]).status_code == 401
+    assert {AuditAction.LOGOUT, AuditAction.LOGOUT_ALL} <= {
+        entry.action for entry in audits(client)
+    }
+
+
+def test_password_change_checks_current_password_and_revokes_all_sessions(client):
+    provision(client)
+    first = login(client).json()
+    other = login(client).json()
+    route = f"{PREFIX}/change-password"
+    assert (
+        client.post(
+            route,
+            headers=headers(first),
+            json={"current_password": "wrong", "new_password": NEW_PASSWORD},
+        ).status_code
+        == 401
+    )
+    assert client.get(f"{PREFIX}/me", headers=headers(other)).status_code == 200
+    assert (
+        client.post(
+            route,
+            headers=headers(first),
+            json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+        ).status_code
+        == 204
+    )
+    assert client.get(f"{PREFIX}/me", headers=headers(other)).status_code == 401
+    assert refresh(client, first["refresh_token"]).status_code == 401
+    assert login(client).status_code == 401
+    assert login(client, password=NEW_PASSWORD).status_code == 200
+    assert AuditAction.PASSWORD_CHANGED in {event.action for event in audits(client)}
+
+
+def test_login_limit_is_shared_by_independent_workers(client):
+    settings = client.app.state.platform_auth.settings
+    with TestClient(create_app(settings), client=("127.0.0.3", 58001)) as other_worker:
+        for _ in range(settings.auth_login_email_limit):
+            assert login(client).status_code == 401
+        blocked = login(other_worker, "OPERATOR@example.com")
+        assert blocked.status_code == 429
+        assert int(blocked.headers["Retry-After"]) == settings.auth_login_window_seconds
+
+
+def test_password_change_throttle_is_separate_from_login(client):
+    provision(client)
+    settings = client.app.state.platform_auth.settings
+    pair = login(client).json()
+    route = f"{PREFIX}/change-password"
+    for _ in range(settings.auth_login_email_limit):
+        failed = client.post(
+            route,
+            headers=headers(pair),
+            json={"current_password": "wrong", "new_password": NEW_PASSWORD},
+        )
+        assert failed.status_code == 401
+    blocked = client.post(
+        route,
+        headers=headers(pair),
+        json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+    )
+    assert blocked.status_code == 429
+    assert login(client).status_code == 200
+
+
+def test_migration_upgrade_downgrade_and_metadata_parity(migration_target):
+    settings, config = migration_target
+
+    def tables():
+        async def names():
+            from app.db.session import Database
+
+            database = Database.from_settings(settings)
+            try:
+                async with database.engine.connect() as connection:
+                    return await connection.run_sync(
+                        lambda sync: set(inspect(sync).get_table_names())
+                    )
+            finally:
+                await database.engine.dispose()
+
+        import asyncio
+
+        return asyncio.run(names())
+
+    expected = {
+        "users",
+        "auth_sessions",
+        "platform_audit_logs",
+        "auth_login_rate_buckets",
+    }
+    command.upgrade(config, "head")
+    try:
+        assert expected <= tables()
+        command.check(config)
+    finally:
+        command.downgrade(config, "base")
+    assert not expected & tables()
