@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import subprocess
@@ -6,12 +7,14 @@ from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from alembic.config import Config
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import inspect, select, update
+from sqlalchemy import delete, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, IntegrityError
 
@@ -21,11 +24,18 @@ from app.cli.create_superadmin import (
     SuperadminInput,
     create_superadmin,
 )
+from app.cli.enroll_superadmin_mfa import (
+    EnrollmentError,
+    enroll_totp,
+    verify_enrollment_candidate,
+)
 from app.core.config import Settings
 from app.core.security import verify_password
+from app.db.session import Database
 from app.main import create_app
 from app.modules.audit.models import AuditAction, PlatformAuditLog
-from app.modules.auth.models import AuthSession
+from app.modules.auth import totp
+from app.modules.auth.models import AuthSession, PlatformTotp
 from app.modules.auth.tokens import digest_refresh_token, refresh_session_id
 from app.modules.users.models import PlatformRole, User, UserStatus
 
@@ -57,6 +67,7 @@ def migration_target(signing_secret, monkeypatch):
         "DATABASE_EXPECTED_NAME": url.database or "",
         "DATABASE_SSL_MODE": "disable",
         "JWT_SECRET": signing_secret,
+        "AUTH_MFA_ENCRYPTION_KEY": Fernet.generate_key().decode("ascii"),
     }.items():
         monkeypatch.setenv(key, value)
     settings = Settings()
@@ -65,14 +76,29 @@ def migration_target(signing_secret, monkeypatch):
 
 
 @pytest.fixture
-def client(migration_target):
+def client(migration_target, monkeypatch):
     settings, config = migration_target
     command.upgrade(config, "head")
     try:
         with TestClient(
             create_app(settings), client=("127.0.0.2", 58000)
         ) as test_client:
-            yield test_client
+            test_client.totp_step = totp.time_step(datetime.now(UTC))
+            test_client.totp_secrets = {}
+            monkeypatch.setattr(totp, "time_step", lambda _: test_client.totp_step)
+
+            async def clear_test_audits():
+                async with test_client.app.state.database.sessions.begin() as db:
+                    await db.execute(
+                        delete(PlatformAuditLog).where(
+                            PlatformAuditLog.action == AuditAction.MFA_ENROLLED
+                        )
+                    )
+
+            try:
+                yield test_client
+            finally:
+                test_client.portal.call(clear_test_audits)
     finally:
         command.downgrade(config, "base")
 
@@ -83,12 +109,29 @@ def details(email=EMAIL, password=PASSWORD):
     )
 
 
-def provision(client, email=EMAIL, password=PASSWORD):
+def provision(client, email=EMAIL, password=PASSWORD, *, enrolled=True):
     async def create_user():
         async with client.app.state.database.sessions() as db:
             await create_superadmin(db, details(email, password))
 
     client.portal.call(create_user)
+    if enrolled:
+        enroll(client, email=email.lower(), password=password)
+
+
+def enroll(client, email=EMAIL, password=PASSWORD):
+    secret = totp.generate_secret()
+    code = totp.code_at_step(secret, client.totp_step)
+
+    async def enroll_user():
+        async with client.app.state.database.sessions() as db:
+            candidate = await verify_enrollment_candidate(db, email, password)
+            await enroll_totp(
+                db, candidate, client.app.state.platform_auth.totp, secret, code
+            )
+
+    client.portal.call(enroll_user)
+    client.totp_secrets[email] = secret
 
 
 def set_user(client, **changes):
@@ -107,8 +150,19 @@ def audits(client):
     return client.portal.call(entries)
 
 
-def login(client, email=EMAIL, password=PASSWORD):
-    return client.post(f"{PREFIX}/login", json={"email": email, "password": password})
+def login(client, email=EMAIL, password=PASSWORD, *, code=None):
+    if code is None:
+        client.totp_step += 1
+        secret = client.totp_secrets.get(email.lower())
+        code = (
+            totp.code_at_step(secret, client.totp_step)
+            if secret is not None
+            else "000000"
+        )
+    return client.post(
+        f"{PREFIX}/login",
+        json={"email": email, "password": password, "totp_code": code},
+    )
 
 
 def refresh(client, token):
@@ -147,6 +201,8 @@ asyncio.run(provision(Settings(), SuperadminInput.model_validate_json(sys.stdin.
     (event,) = audits(client)
     assert event.action == AuditAction.SUPERADMIN_CREATED
     assert event.actor_id is not None
+    assert login(client).status_code == 401
+    enroll(client)
     assert login(client).status_code == 200
 
 
@@ -179,9 +235,69 @@ def test_provisioning_normalizes_email_rejects_duplicates_and_audits(client):
                 await db.flush()
 
     client.portal.call(inspect_user)
-    (event,) = audits(client)
+    (event,) = (
+        event
+        for event in audits(client)
+        if event.action == AuditAction.SUPERADMIN_CREATED
+    )
     assert event.action == AuditAction.SUPERADMIN_CREATED
     assert event.actor_id is not None
+
+
+def test_mfa_enrollment_persists_only_ciphertext_and_rejects_replay(client):
+    provision(client, enrolled=False)
+    assert (
+        client.post(
+            f"{PREFIX}/login", json={"email": EMAIL, "password": PASSWORD}
+        ).status_code
+        == 422
+    )
+    assert login(client).status_code == 401
+    with pytest.raises(EnrollmentError, match="current password"):
+        enroll(client, password="wrong password")
+    enroll(client)
+    secret = client.totp_secrets[EMAIL]
+
+    async def check_factor():
+        async with client.app.state.database.sessions() as db:
+            factor = await db.scalar(select(PlatformTotp))
+            assert factor.encrypted_secret != secret
+            assert (
+                client.app.state.platform_auth.totp.decrypt(
+                    factor.user_id, factor.encrypted_secret
+                )
+                == secret
+            )
+
+    client.portal.call(check_factor)
+    assert (
+        login(client, code=totp.code_at_step(secret, client.totp_step)).status_code
+        == 401
+    )
+    client.totp_step += 1
+    code = totp.code_at_step(secret, client.totp_step)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = [workers.submit(login, client, code=code) for _ in range(2)]
+        responses = [item.result() for item in results]
+    assert sorted(response.status_code for response in responses) == [200, 401]
+    pair = next(
+        response.json() for response in responses if response.status_code == 200
+    )
+
+    async def clear_mfa_verification():
+        async with client.app.state.database.sessions.begin() as db:
+            session = await db.get(
+                AuthSession, refresh_session_id(pair["refresh_token"])
+            )
+            assert session.mfa_verified
+            session.mfa_verified = False
+
+    client.portal.call(clear_mfa_verification)
+    assert client.get(f"{PREFIX}/me", headers=headers(pair)).status_code == 401
+    assert refresh(client, pair["refresh_token"]).status_code == 401
+    with pytest.raises(EnrollmentError, match="already has an authenticator"):
+        enroll(client)
+    assert AuditAction.MFA_ENROLLED in {event.action for event in audits(client)}
 
 
 def test_login_profile_and_token_storage(client):
@@ -344,7 +460,7 @@ def test_login_limit_is_shared_by_independent_workers(client):
     with TestClient(create_app(settings), client=("127.0.0.3", 58001)) as other_worker:
         for _ in range(settings.auth_login_email_limit):
             assert login(client).status_code == 401
-        blocked = login(other_worker, "OPERATOR@example.com")
+        blocked = login(other_worker, "OPERATOR@example.com", code="000000")
         assert blocked.status_code == 429
         assert int(blocked.headers["Retry-After"]) == settings.auth_login_window_seconds
 
@@ -375,8 +491,6 @@ def test_migration_upgrade_downgrade_and_metadata_parity(migration_target):
 
     def tables():
         async def names():
-            from app.db.session import Database
-
             database = Database.from_settings(settings)
             try:
                 async with database.engine.connect() as connection:
@@ -386,11 +500,10 @@ def test_migration_upgrade_downgrade_and_metadata_parity(migration_target):
             finally:
                 await database.engine.dispose()
 
-        import asyncio
-
         return asyncio.run(names())
 
     expected = {
+        "platform_totp",
         "users",
         "auth_sessions",
         "platform_audit_logs",
@@ -403,3 +516,49 @@ def test_migration_upgrade_downgrade_and_metadata_parity(migration_target):
     finally:
         command.downgrade(config, "base")
     assert not expected & tables()
+
+
+def test_mfa_migration_revokes_password_only_sessions(migration_target):
+    settings, config = migration_target
+    session_id = uuid4()
+
+    async def store_legacy_session():
+        database = Database.from_settings(settings)
+        try:
+            async with database.sessions() as db:
+                await create_superadmin(db, details())
+                async with db.begin():
+                    user_id = await db.scalar(select(User.id))
+                    await db.execute(
+                        text(
+                            "INSERT INTO auth_sessions "
+                            "(id, user_id, family_id, refresh_token_hash, expires_at, last_used_at) "
+                            "VALUES (:id, :user_id, :family_id, :token, now() + interval '1 day', now())"
+                        ),
+                        {
+                            "id": session_id,
+                            "user_id": user_id,
+                            "family_id": uuid4(),
+                            "token": "0" * 64,
+                        },
+                    )
+        finally:
+            await database.engine.dispose()
+
+    async def assert_revoked():
+        database = Database.from_settings(settings)
+        try:
+            async with database.sessions() as db:
+                session = await db.get(AuthSession, session_id)
+                assert session.revoked_at is not None
+                assert not session.mfa_verified
+        finally:
+            await database.engine.dispose()
+
+    command.upgrade(config, "20261204_01")
+    try:
+        asyncio.run(store_legacy_session())
+        command.upgrade(config, "head")
+        asyncio.run(assert_revoked())
+    finally:
+        command.downgrade(config, "base")
