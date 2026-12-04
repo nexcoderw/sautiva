@@ -12,9 +12,9 @@
 ## Commit and branch conventions
 
 - Propose a focused branch such as `feat/ticket-assignment` when a branch is needed. Inspect the current state before drafting branch or publish commands.
-- Group changes into focused commits that can be reviewed and understood independently. Use Conventional Commit subjects in the form `type(scope): imperative summary`. Common scopes include `api`, `admin`, `organization`, `db`, and `agents`.
+- Each commit must contain changes to exactly one file. Give each file its own commit with a unique subject that describes the change to that file. Never reuse a commit subject for another file in the same handoff. Use Conventional Commit subjects in the form `type(scope): imperative summary`. Common scopes include `api`, `admin`, `organization`, `db`, and `agents`.
 - Stage explicit, task-owned paths only. Use selective staging when a file contains unrelated user changes. Never propose broad staging, force-pushes, or rewriting history as a default.
-- Include lockfiles or migrations in the commit that needs them. Keep real environment files, secrets, generated output, and unrelated changes out of proposed commits.
+- Include related files, including manifests, lockfiles, and migrations, in the same PR as separate commits. Order commits so their dependencies are clear. Keep real environment files, secrets, generated output, and unrelated changes out of proposed commits.
 
 ## Protecting `main`
 
@@ -24,7 +24,7 @@
 
 ## Required handoff for every change
 
-Every delivery that creates or edits code, tests, configuration, or documentation must include one copy-paste shell block for the user. Start with `git switch -c` when creating a branch, or `git switch` when switching to an existing work branch. Omit that step when the user is already on the intended branch. Follow with explicit `git add --` paths and a `git commit -m` for each proposed commit.
+Every delivery that creates or edits code, tests, configuration, or documentation must include one copy-paste shell block for the user. Start with `git switch -c` when creating a branch, or `git switch` when switching to an existing work branch. Omit that step when the user is already on the intended branch. Start with an empty staging area. For each changed file, put `git add -- <path>` on its own line, then immediately put `git commit -m` with that file's unique message on the next line. Repeat the pair for every file before the push.
 
 When the destination is verified, continue with `git push -u` naming the remote and feature branch, then `gh pr create --title "…" --body "…"` with the prepared title and complete description inline. The PR targets `main` from the pushed branch. Use `--repo`, `--base main`, or `--head` when needed to identify those destinations explicitly. Include a summary and actual verification in the body, plus any relevant migration, configuration, rollout, or risk notes. Shell-quote the title and body so that Markdown and punctuation remain literal.
 
@@ -36,8 +36,10 @@ For example, with `origin` configured, `main` established as its default branch,
 git switch -c docs/protect-main && \
 git add -- .agents/rules/git.md && \
 git commit -m "docs(agents): require passing CI/CD before merging to main" && \
+git add -- .agents/workflows/code-review.md && \
+git commit -m "docs(agents): add the merge gate to code review" && \
 git push -u origin docs/protect-main && \
-gh pr create --title "docs(agents): require passing CI/CD before merging to main" --body "Updates git rules to enforce passing CI/CD checks before merging into the main branch. Verification: checked the example shell syntax."
+gh pr create --title "docs(agents): require passing CI/CD before merging to main" --body "Document the CI/CD requirement for merging into main in the Git rules and code review workflow. Verification: checked the example shell syntax."
 ```
 
 Use the actual paths, change, and check results in the handoff. Never claim that a check ran, a commit exists, or a PR was published without evidence.
