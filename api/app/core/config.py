@@ -1,6 +1,7 @@
 from ipaddress import ip_address
 from typing import Annotated, Literal, Self
 
+from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
@@ -53,6 +54,7 @@ class Settings(BaseSettings):
     app_env: str = "unconfigured"
     api_docs_enabled: bool = True
     jwt_secret: SecretStr | None = None
+    auth_mfa_encryption_key: SecretStr | None = None
     jwt_algorithm: Literal["HS256"] = "HS256"
     jwt_issuer: Annotated[str, Field(min_length=1, max_length=256)] = "sautiva-api"
     jwt_audience: Annotated[str, Field(min_length=1, max_length=256)] = (
@@ -94,6 +96,19 @@ class Settings(BaseSettings):
             )
         return value
 
+    @field_validator("auth_mfa_encryption_key")
+    @classmethod
+    def validate_mfa_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if not value:
+            return None
+        try:
+            Fernet(value.get_secret_value())
+        except ValueError:
+            raise ValueError(
+                "AUTH_MFA_ENCRYPTION_KEY must be a valid Fernet key."
+            ) from None
+        return value
+
     @model_validator(mode="after")
     def validate_auth_settings(self) -> Self:
         secret = self.jwt_secret.get_secret_value() if self.jwt_secret else ""
@@ -107,6 +122,13 @@ class Settings(BaseSettings):
         ):
             raise ValueError(
                 "JWT_SECRET must be a randomly generated value of at least 32 bytes."
+            )
+        if (
+            self.auth_mfa_encryption_key
+            and self.auth_mfa_encryption_key.get_secret_value() == secret
+        ):
+            raise ValueError(
+                "Use separate keys for AUTH_MFA_ENCRYPTION_KEY and JWT_SECRET."
             )
         return self
 
