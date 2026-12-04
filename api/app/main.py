@@ -87,7 +87,11 @@ def create_app(settings: Settings) -> FastAPI:
         database = Database.from_settings(settings)
         app.state.database = database
         try:
-            auth = PlatformAuth(settings) if settings.jwt_secret and database else None
+            auth = (
+                PlatformAuth(settings)
+                if settings.jwt_secret and settings.auth_mfa_encryption_key and database
+                else None
+            )
             if auth is not None:
                 await auth.initialize()
             app.state.platform_auth = auth
