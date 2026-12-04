@@ -1,0 +1,106 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, type Ref } from "react";
+import { LogoutButton } from "@/features/auth/logout-button";
+import { Button } from "@/shared/ui/button";
+import { Icon } from "@/shared/ui/icon";
+import styles from "./navbar.module.css";
+
+function initials(displayName: string) {
+  return displayName
+    .trim()
+    .split(/\s+/u)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => Array.from(part)[0] ?? "")
+    .join("")
+    .toLocaleUpperCase();
+}
+
+export function Navbar({
+  displayName,
+  email,
+  navigationOpen,
+  menuButtonRef,
+  onToggleNavigation,
+}: {
+  displayName: string;
+  email: string;
+  navigationOpen: boolean;
+  menuButtonRef: Ref<HTMLButtonElement>;
+  onToggleNavigation: () => void;
+}) {
+  const headerRef = useRef<HTMLElement>(null);
+
+  // Adds a soft shadow once the page scrolls under the bar. Toggled on the DOM
+  // directly, so scrolling never triggers a React render.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    function update() {
+      header?.toggleAttribute("data-scrolled", window.scrollY > 4);
+    }
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  return (
+    <header className={styles.navbar} ref={headerRef}>
+      <div className={styles.identity}>
+        <Button
+          ref={menuButtonRef}
+          className={styles.menuButton}
+          variant="ghost"
+          size="sm"
+          icon={<Icon name={navigationOpen ? "close" : "list"} />}
+          aria-label={
+            navigationOpen ? "Close navigation menu" : "Open navigation menu"
+          }
+          aria-expanded={navigationOpen}
+          aria-controls="platform-sidebar"
+          onClick={onToggleNavigation}
+        />
+        <Link className={styles.brand} href="/" aria-label="Sautiva dashboard">
+          <span className={styles.brandMark} aria-hidden="true">
+            s
+          </span>
+          <span className={styles.brandText} aria-hidden="true">
+            sautiva<span className={styles.brandDot}>.</span>
+          </span>
+        </Link>
+        <div className={styles.workspace}>
+          <span className={styles.workspaceLabel}>Platform</span>
+          <span className={styles.workspaceName}>Administration</span>
+        </div>
+      </div>
+
+      <div className={styles.account}>
+        <div className={styles.user}>
+          <span className={styles.avatar} aria-hidden="true">
+            {initials(displayName)}
+          </span>
+          <span className={styles.userCopy}>
+            <span className={styles.accountLabel}>Signed in as</span>
+            <span className={styles.displayName} title={displayName}>
+              {displayName}
+            </span>
+            <span className={styles.email} title={email}>
+              {email}
+            </span>
+          </span>
+        </div>
+        <div className={styles.signOut}>
+          <LogoutButton
+            label="Sign out"
+            icon={<Icon name="logout" />}
+            size="sm"
+          />
+        </div>
+      </div>
+    </header>
+  );
+}
