@@ -17,11 +17,15 @@ from app.main import create_app
         ("local", "true", 200),
     ],
 )
-def test_docs_availability(monkeypatch, app_env, docs_enabled, expected_status):
+def test_docs_availability(
+    monkeypatch, app_env, docs_enabled, expected_status, signing_secret
+):
     monkeypatch.delenv("APP_ENV", raising=False)
     if app_env is not None:
         monkeypatch.setenv("APP_ENV", app_env)
     monkeypatch.setenv("API_DOCS_ENABLED", docs_enabled)
+    if app_env and app_env.lower() == "production":
+        monkeypatch.setenv("JWT_SECRET", signing_secret)
 
     with TestClient(create_app(Settings())) as client:
         for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
