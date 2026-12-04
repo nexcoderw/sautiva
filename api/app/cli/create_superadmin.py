@@ -16,11 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.security import hash_password
+from app.db.models import User
 from app.db.session import Database
 from app.modules.audit.models import AuditAction
 from app.modules.audit.service import record_platform_event
 from app.modules.auth.schemas import NewPassword
-from app.modules.users.models import PlatformRole, User, UserStatus
+from app.modules.users.models import PlatformRole, UserStatus
 from app.modules.users.validation import NormalizedEmail, PersonName
 
 
