@@ -91,7 +91,7 @@ From `api/`, after applying the migration locally:
 uv run --env-file .env.local python -m app.cli.create_superadmin --environment development
 ```
 
-The CLI prompts for names, email, and a non-echoed password with confirmation. Passwords must have 15–128 characters. An existing account is preserved. Production provisioning is a separate invocation with the production environment selected and requires typing the production confirmation phrase. Provisioning supplies an email address without asserting mailbox verification.
+The CLI prompts for names, email, and a non-echoed password with confirmation. New passwords must have 8–128 characters for both provisioning and password changes. An existing account is preserved. Production provisioning is a separate invocation with the production environment selected and requires typing the production confirmation phrase. Provisioning supplies an email address without asserting mailbox verification.
 
 Start the API with `npm run dev:api` from the repository root. In local Swagger UI at `http://127.0.0.1:8000/docs`, call login, then use its access token to authorize `me`. Try a refresh, verify that the new access token succeeds, and finish by logging out. Run `uv run pytest` from `api/` for automation, with `SAUTIVA_TEST_DATABASE_URL` pointing to a fresh disposable database for integration tests.
 
