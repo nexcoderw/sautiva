@@ -1,11 +1,33 @@
 import type { NextConfig } from "next";
 
+const localAdminOrigin = "http://admin.localhost:4000";
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
   experimental: {
     optimizePackageImports: ["@hugeicons/core-free-icons"],
+  },
+  async redirects() {
+    const configuredOrigin = process.env.SAUTIVA_ADMIN_ORIGIN?.replace(
+      /\/$/u,
+      "",
+    );
+    if (
+      process.env.NODE_ENV !== "development" ||
+      (configuredOrigin && configuredOrigin !== localAdminOrigin)
+    ) {
+      return [];
+    }
+
+    // Keep the admin session on its own hostname in local development.
+    return ["/", "/login"].map((source) => ({
+      source,
+      has: [{ type: "header", key: "host", value: "localhost:4000" }],
+      destination: `${localAdminOrigin}/login`,
+      permanent: false,
+    }));
   },
   async headers() {
     return [
