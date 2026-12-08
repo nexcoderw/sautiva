@@ -10,6 +10,7 @@ import {
   type TokenPair,
 } from "./contracts";
 import { callPlatform } from "./http.server";
+import { platformAuthTimeout } from "./request-timeouts";
 import {
   newSessionId,
   readSession,
@@ -48,7 +49,7 @@ export async function sessionTokens(id: string) {
     const marker = {
       state: "refreshing" as const,
       nonce: newSessionId(),
-      expires: Math.min(current.expires, Date.now() + 12000),
+      expires: Math.min(current.expires, Date.now() + platformAuthTimeout + 7_000),
     };
     if (!(await replaceSession(id, stored.raw, marker))) continue;
     const markerRaw = JSON.stringify(marker);
