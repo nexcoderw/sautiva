@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { browserSessionTimeout } from "@/features/auth/request-timeouts";
 
 export function SessionMonitor() {
   useEffect(() => {
@@ -13,7 +14,10 @@ export function SessionMonitor() {
       try {
         const response = await fetch("/api/auth/session", {
           cache: "no-store",
-          signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
+          signal: AbortSignal.any([
+            request.signal,
+            AbortSignal.timeout(browserSessionTimeout),
+          ]),
         });
         if (request.signal.aborted) return;
         if (response.status === 401) window.location.replace("/login");
