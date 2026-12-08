@@ -34,6 +34,7 @@ from app.core.security import verify_password
 from app.db.session import Database
 from app.main import create_app
 from app.modules.audit.models import AuditAction, PlatformAuditLog
+from app.modules.auth import service as auth_service
 from app.modules.auth import totp
 from app.modules.auth.models import AuthSession, PlatformTotp
 from app.modules.auth.tokens import digest_refresh_token, refresh_session_id
@@ -298,6 +299,35 @@ def test_mfa_enrollment_persists_only_ciphertext_and_rejects_replay(client):
     with pytest.raises(EnrollmentError, match="already has an authenticator"):
         enroll(client)
     assert AuditAction.MFA_ENROLLED in {event.action for event in audits(client)}
+
+
+def test_login_verifies_totp_at_request_receipt(client, monkeypatch):
+    provision(client)
+    client.totp_step += 1
+    received_at = datetime.fromtimestamp(client.totp_step * 30, tz=UTC)
+    later = received_at + timedelta(seconds=60)
+    code = totp.code_at_step(client.totp_secrets[EMAIL], client.totp_step)
+    current_time = received_at
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return current_time.astimezone(tz)
+
+    def delayed_password_verification(password, hashed):
+        nonlocal current_time
+        current_time = later
+        return verify_password(password, hashed)
+
+    monkeypatch.setattr(auth_service, "datetime", Clock)
+    monkeypatch.setattr(auth_service, "verify_password", delayed_password_verification)
+    monkeypatch.setattr(
+        totp, "time_step", lambda instant: int(instant.timestamp()) // 30
+    )
+
+    assert login(client, code=code).status_code == 200
+    current_time = received_at
+    assert login(client, code=code).status_code == 401
 
 
 def test_login_profile_and_token_storage(client):
