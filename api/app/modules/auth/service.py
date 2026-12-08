@@ -68,6 +68,8 @@ class PlatformAuth:
         ip_address: str | None,
         user_agent: str | None,
     ) -> TokenPair:
+        # Judge the code when the request arrives, before database and password checks.
+        received_at = datetime.now(UTC)
         async with db.begin():
             allowed = await allow_attempts(
                 db,
@@ -110,7 +112,7 @@ class PlatformAuth:
                 user is not None
                 and is_authorized(user)
                 and user.password_hash == known_hash
-                and await self.consume_totp(db, user.id, totp_code, now)
+                and await self.consume_totp(db, user.id, totp_code, received_at)
             ):
                 if rehash is not None:
                     user.password_hash = rehash
