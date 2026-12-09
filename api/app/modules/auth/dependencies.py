@@ -5,7 +5,7 @@ from fastapi import Depends, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.session import get_db_session
+from app.db.session import Database, get_database, get_db_session
 from app.modules.auth.errors import AuthError, unauthorized
 from app.modules.auth.service import PlatformAuth
 from app.modules.auth.sessions import verified_user
@@ -13,6 +13,7 @@ from app.modules.auth.tokens import AccessIdentity
 from app.modules.users.models import PlatformRole, User
 
 DatabaseSession = Annotated[AsyncSession, Depends(get_db_session, scope="function")]
+AuthDatabase = Annotated[Database, Depends(get_database)]
 _bearer = HTTPBearer(
     auto_error=False, bearerFormat="JWT", scheme_name="PlatformAccessToken"
 )
