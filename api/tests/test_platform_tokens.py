@@ -11,7 +11,7 @@ from sqlalchemy.exc import DBAPIError
 from app.cli.create_superadmin import prompt, provisioning_error_message
 from app.core.config import Settings
 from app.core.security import hash_password, verify_password
-from app.db.session import get_db_session
+from app.db.session import get_database
 from app.main import create_app
 from app.modules.auth.dependencies import get_platform_auth
 from app.modules.auth.schemas import ChangePasswordRequest
@@ -120,7 +120,7 @@ def test_new_password_length_is_shared_by_provisioning_and_password_changes(
 def test_validation_and_body_limits_never_echo_secrets():
     app = create_app(Settings(app_env="development"))
     app.dependency_overrides[get_platform_auth] = lambda: None
-    app.dependency_overrides[get_db_session] = lambda: None
+    app.dependency_overrides[get_database] = lambda: None
     with TestClient(app) as client:
         for body in (
             {"email": "wrong", "password": "never show this", "totp_code": "123456"},
