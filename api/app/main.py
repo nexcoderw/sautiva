@@ -6,10 +6,11 @@ from typing import Literal
 from asyncpg import InterfaceError, PostgresError  # type: ignore[import-untyped]
 from fastapi import APIRouter, FastAPI, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
+from app.db.models import target_metadata
 from app.db.session import Database
 from app.modules.auth.router import router as platform_auth_router
 from app.modules.auth.service import PlatformAuth
@@ -17,6 +18,14 @@ from app.modules.auth.service import PlatformAuth
 API_NAME = "Sautiva API"
 API_VERSION = "0.1.0"
 router = APIRouter(tags=["Service"])
+auth_schema_ready = select(
+    and_(
+        *(
+            func.to_regclass(table.fullname).is_not(None)
+            for table in target_metadata.tables.values()
+        )
+    )
+)
 
 
 class ServiceInfo(BaseModel):
@@ -31,7 +40,7 @@ class HealthStatus(BaseModel):
 
 class ReadinessStatus(BaseModel):
     status: Literal["ready", "unavailable"] = Field(
-        description="Whether the API can reach PostgreSQL."
+        description="Whether PostgreSQL and the configured platform schema are ready."
     )
 
 
@@ -58,9 +67,14 @@ async def health() -> HealthStatus:
 @router.get(
     "/ready",
     summary="Check API readiness",
-    description="Verify PostgreSQL connectivity with a bounded query.",
-    response_description="PostgreSQL is reachable.",
-    responses={503: {"model": ReadinessStatus, "description": "Database unavailable."}},
+    description="Verify PostgreSQL connectivity and check for the required tables when platform authentication is configured.",
+    response_description="PostgreSQL and the configured schema are ready.",
+    responses={
+        503: {
+            "model": ReadinessStatus,
+            "description": "Database or schema unavailable.",
+        }
+    },
 )
 async def readiness(request: Request, response: Response) -> ReadinessStatus:
     database: Database | None = request.app.state.database
@@ -70,12 +84,17 @@ async def readiness(request: Request, response: Response) -> ReadinessStatus:
                 timeout(database.ready_timeout),
                 database.engine.connect() as connection,
             ):
-                await connection.execute(text("SELECT 1"))
+                if request.app.state.platform_auth is not None:
+                    ready = await connection.scalar(auth_schema_ready)
+                else:
+                    await connection.execute(text("SELECT 1"))
+                    ready = True
         except (OSError, SQLAlchemyError, PostgresError, InterfaceError):
             # Probes can be public and frequent. Avoid logging driver error details.
             pass
         else:
-            return ReadinessStatus(status="ready")
+            if ready:
+                return ReadinessStatus(status="ready")
 
     response.status_code = 503
     return ReadinessStatus(status="unavailable")
