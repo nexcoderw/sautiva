@@ -1,5 +1,6 @@
 from collections.abc import Callable, Coroutine
 from ipaddress import ip_address
+from logging import getLogger
 from typing import Annotated, Any
 
 from asyncpg import InterfaceError, PostgresError  # type: ignore[import-untyped]
@@ -9,6 +10,7 @@ from fastapi.routing import APIRoute
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.modules.auth.dependencies import (
+    AuthDatabase,
     AuthService,
     DatabaseSession,
     PlatformIdentity,
@@ -28,6 +30,7 @@ from app.modules.users.models import PlatformRole, User
 
 _NO_STORE = {"Cache-Control": "no-store"}
 _MAX_BODY_BYTES = 4096
+logger = getLogger("uvicorn.error")
 
 
 async def bounded_request(request: Request) -> Request:
@@ -70,7 +73,14 @@ class AuthRoute(APIRoute):
                 raise HTTPException(
                     exc.status_code, exc.detail, headers=headers
                 ) from None
-            except (SQLAlchemyError, PostgresError, InterfaceError, OSError):
+            except (SQLAlchemyError, PostgresError, InterfaceError, OSError) as exc:
+                driver = getattr(exc, "orig", exc)
+                logger.warning(
+                    "Platform auth database failure operation=%s error=%s sqlstate=%s",
+                    self.name,
+                    type(driver).__name__,
+                    getattr(driver, "sqlstate", None),
+                )
                 raise HTTPException(
                     503, "Platform authentication unavailable.", headers=_NO_STORE
                 ) from None
@@ -127,15 +137,16 @@ def client_info(request: Request) -> tuple[str | None, str | None]:
     responses=body_errors | rate_errors,
 )
 async def login_endpoint(
-    payload: LoginRequest, request: Request, auth: AuthService, db: DatabaseSession
+    payload: LoginRequest, request: Request, auth: AuthService, database: AuthDatabase
 ) -> TokenPair:
-    return await auth.login(
-        db,
-        payload.email,
-        payload.password.get_secret_value(),
-        payload.totp_code,
-        *client_info(request),
-    )
+    async with database.login_session() as db:
+        return await auth.login(
+            db,
+            payload.email,
+            payload.password.get_secret_value(),
+            payload.totp_code,
+            *client_info(request),
+        )
 
 
 @router.post(

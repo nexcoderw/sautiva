@@ -516,6 +516,17 @@ def test_password_change_throttle_is_separate_from_login(client):
     assert login(client).status_code == 200
 
 
+def test_readiness_requires_the_platform_auth_schema(migration_target):
+    settings, config = migration_target
+    with TestClient(create_app(settings)) as test_client:
+        assert test_client.get("/ready").status_code == 503
+        command.upgrade(config, "head")
+        try:
+            assert test_client.get("/ready").json() == {"status": "ready"}
+        finally:
+            command.downgrade(config, "base")
+
+
 def test_migration_upgrade_downgrade_and_metadata_parity(migration_target):
     settings, config = migration_target
 

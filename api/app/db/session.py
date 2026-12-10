@@ -1,10 +1,14 @@
 import ssl
 from collections.abc import AsyncIterator, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
+from logging import getLogger
 from uuid import uuid4
 
+from asyncpg import PostgresConnectionError  # type: ignore[import-untyped]
 from fastapi import HTTPException, Request
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -14,6 +18,16 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings, is_neon_pooler
+
+logger = getLogger(__name__)
+
+
+def connection_interrupted(error: Exception) -> bool:
+    if isinstance(error, DBAPIError):
+        return error.connection_invalidated or getattr(
+            error.orig, "sqlstate", None
+        ) in {"08000", "08001", "08003", "08006", "57P01", "57P03"}
+    return isinstance(error, (ConnectionError, TimeoutError, PostgresConnectionError))
 
 
 def create_database_engine(
@@ -59,6 +73,29 @@ class Database:
     sessions: async_sessionmaker[AsyncSession]
     ready_timeout: float
 
+    @asynccontextmanager
+    async def login_session(self) -> AsyncIterator[AsyncSession]:
+        # Keep the checkout across login's separate transactions. Only retry a
+        # failed checkout, before rate limiting, MFA consumption or session writes.
+        async with AsyncExitStack() as stack:
+            try:
+                connection = await stack.enter_async_context(self.engine.connect())
+            except (
+                ConnectionError,
+                TimeoutError,
+                PostgresConnectionError,
+                DBAPIError,
+            ) as error:
+                if not connection_interrupted(error):
+                    raise
+                logger.warning(
+                    "Retrying interrupted platform login database checkout (%s)",
+                    type(error).__name__,
+                )
+                connection = await stack.enter_async_context(self.engine.connect())
+            async with self.sessions(bind=connection) as session:
+                yield session
+
     @classmethod
     def from_settings(cls, settings: Settings) -> "Database | None":
         url = settings.database_connection_url()
@@ -72,11 +109,16 @@ class Database:
         )
 
 
-async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """Yield one session and let the caller manage transaction boundaries."""
+def get_database(request: Request) -> Database:
     database: Database | None = request.app.state.database
     if database is None:
         raise HTTPException(status_code=503, detail="Database unavailable.")
+    return database
+
+
+async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """Yield one session and let the caller manage transaction boundaries."""
+    database = get_database(request)
 
     # Closing an AsyncSession releases the connection and rolls back unfinished work.
     async with database.sessions() as session:

@@ -1,12 +1,14 @@
 import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from asyncpg import ConnectionDoesNotExistError  # type: ignore[import-untyped]
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.db import session as database_session
 from app.db.session import Database, get_db_session
 from app.main import create_app
 
@@ -53,6 +55,40 @@ def test_readiness_without_database_settings():
         assert client.get("/health").status_code == 200
         assert client.get("/ready").status_code == 503
         assert client.get("/ready").json() == {"status": "unavailable"}
+
+
+@pytest.mark.asyncio
+async def test_login_retries_checkout_without_replaying_transactions(monkeypatch):
+    checkouts = 0
+    connection = object()
+    session = object()
+    warning = Mock()
+    monkeypatch.setattr(database_session.logger, "warning", warning)
+
+    @asynccontextmanager
+    async def connect():
+        nonlocal checkouts
+        checkouts += 1
+        if checkouts == 1:
+            raise ConnectionDoesNotExistError("private connection details")
+        yield connection
+
+    @asynccontextmanager
+    async def sessions(*, bind):
+        assert bind is connection
+        yield session
+
+    database = Database(SimpleNamespace(connect=connect), sessions, 2)
+    with pytest.raises(ConnectionDoesNotExistError, match="after checkout"):
+        async with database.login_session() as opened:
+            assert opened is session
+            raise ConnectionDoesNotExistError("after checkout")
+
+    assert checkouts == 2
+    warning.assert_called_once_with(
+        "Retrying interrupted platform login database checkout (%s)",
+        "ConnectionDoesNotExistError",
+    )
 
 
 @pytest.mark.asyncio

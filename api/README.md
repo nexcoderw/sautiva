@@ -28,8 +28,10 @@ Neon supplies a pooled hostname with `-pooler` and a direct hostname for the sam
 FastAPI owns engine creation and disposal through its lifespan. PostgreSQL connections open lazily. Request handlers can use `Depends(get_db_session, scope="function")` for a request-scoped session. The code that owns a write uses `async with session.begin():` or commits explicitly. Session cleanup releases the connection and rolls back any uncommitted work. Register future mapped classes in `app/db/models/__init__.py` so Alembic discovers them through the shared metadata.
 
 - `GET /health` returns HTTP 200 when the API process is responsive.
-- `GET /ready` checks PostgreSQL with `SELECT 1` and returns HTTP 200 with `{"status":"ready"}` or HTTP 503 with `{"status":"unavailable"}`. An unconfigured database returns 503.
+- `GET /ready` checks PostgreSQL and verifies that the application tables are visible when platform authentication is configured. It returns HTTP 200 with `{"status":"ready"}` or HTTP 503 with `{"status":"unavailable"}`. Check the selected branch, database, and Alembic revision if the connection works but the readiness check fails.
 - Swagger UI and the OpenAPI schema remain development-only. Production disables them.
+
+Platform sign-in reuses one checked-out connection across its transactions. A transient connection failure during checkout gets one retry before any sign-in writes. Once transactions begin, a lost connection returns an unavailable response. The API logs the failing operation, error type, and SQLSTATE so operators can distinguish a database outage from rejected credentials.
 
 If local development uses a high-latency Neon branch, try a direct `DATABASE_URL` for the same branch and runtime role. The API can reuse connections to a direct endpoint through its existing SQLAlchemy pool. A cold connection may need larger local `DATABASE_CONNECT_TIMEOUT` and `DATABASE_READY_TIMEOUT` values. With the development endpoint tested here, `25` and `60` seconds allowed the initial readiness query to finish. Restart the API after changing these settings and confirm that `GET /ready` returns 200.
 
