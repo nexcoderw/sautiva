@@ -14,7 +14,7 @@ npm run dev:admin
 
 Open [Sautiva Admin](http://admin.localhost:4000/login). Sign in with a provisioned platform superadmin account and a fresh six-digit authenticator code. Use the API's `create_superadmin` and `enroll_superadmin_mfa` commands to provision new accounts.
 
-The local configuration defaults to `http://admin.localhost:4000` and `http://127.0.0.1:8000`. Copy `.env.local.example` to `.env.local` to override them. Open the exact configured admin origin so the server can validate requests and scope its session cookie.
+The local configuration defaults to `http://admin.localhost:4000` and `http://127.0.0.1:8000`. With the default admin origin, `http://localhost:4000` and `http://localhost:4000/login` both redirect to `http://admin.localhost:4000/login`, where the browser keeps the admin session cookie on its own hostname. Copy `.env.local.example` to `.env.local` to override these origins. Open the exact configured admin origin when using a custom setting.
 
 ## Production
 
