@@ -1,5 +1,6 @@
 import "server-only";
 import { apiOrigin } from "./config.server";
+import { platformAuthTimeout, platformLoginTimeout } from "./request-timeouts";
 
 export async function boundedJson(
   body: ReadableStream<Uint8Array> | null,
@@ -46,7 +47,9 @@ export async function callPlatform(
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(
+        operation === "login" ? platformLoginTimeout : platformAuthTimeout,
+      ),
     },
   );
   const retryAfter = response.headers.get("retry-after");

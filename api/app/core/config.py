@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     database_pool_timeout: Annotated[float, Field(gt=0, le=60)] = 5
     database_pool_recycle: Annotated[int, Field(ge=1)] = 300
     database_connect_timeout: Annotated[float, Field(gt=0, le=60)] = 5
-    database_ready_timeout: Annotated[float, Field(gt=0, le=30)] = 2
+    database_ready_timeout: Annotated[float, Field(gt=0, le=60)] = 2
 
     @property
     def environment(self) -> str:

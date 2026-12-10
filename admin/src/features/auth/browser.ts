@@ -1,5 +1,7 @@
 "use client";
 
+import { browserAuthTimeout } from "./request-timeouts";
+
 type AuthAction = "login" | "logout" | "logout-all" | "change-password";
 
 export async function postAuth(action: AuthAction, body?: object) {
@@ -10,7 +12,7 @@ export async function postAuth(action: AuthAction, body?: object) {
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(browserAuthTimeout),
     });
     if (response.ok) return { ok: true } as const;
     const problem: unknown = await response.json();
