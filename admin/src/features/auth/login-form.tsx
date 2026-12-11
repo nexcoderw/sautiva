@@ -5,12 +5,12 @@ import { Button } from "@/shared/ui/button";
 import { Form } from "@/shared/ui/form";
 import { Icon } from "@/shared/ui/icon";
 import { Input } from "@/shared/ui/input";
+import { PasswordInput } from "@/shared/ui/password-input";
 import { postAuth } from "./browser";
 import { loginInput } from "./contracts";
 import styles from "./login-form.module.css";
 
 export function LoginForm() {
-  const [visible, setVisible] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [fields, setFields] = useState<{
     email?: string;
@@ -70,30 +70,16 @@ export function LoginForm() {
           error={fields.email}
           ref={email}
         />
-        <Input
+        <PasswordInput
           id="login-password"
           name="password"
           label="Password"
-          type={visible ? "text" : "password"}
           autoComplete="current-password"
           placeholder="Enter your password"
-          icon={<Icon name="lock" />}
           required
           maxLength={128}
           error={fields.password}
           ref={password}
-          trailingAction={
-            <button
-              type="button"
-              className={styles.visibility}
-              aria-label={visible ? "Hide password" : "Show password"}
-              aria-controls="login-password"
-              aria-pressed={visible}
-              onClick={() => setVisible(!visible)}
-            >
-              <Icon name={visible ? "eye-off" : "eye"} />
-            </button>
-          }
         />
         <Button
           type="submit"

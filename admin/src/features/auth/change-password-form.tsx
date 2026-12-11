@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Button } from "@/shared/ui/button";
 import { Form } from "@/shared/ui/form";
 import { Icon } from "@/shared/ui/icon";
-import { Input } from "@/shared/ui/input";
+import { PasswordInput } from "@/shared/ui/password-input";
 import { postAuth } from "./browser";
 import { passwordInput } from "./contracts";
-import styles from "./login-form.module.css";
+import styles from "./change-password-form.module.css";
 
 export function ChangePasswordForm() {
   const [problem, setProblem] = useState<string>();
@@ -36,31 +36,28 @@ export function ChangePasswordForm() {
 
   return (
     <Form className={styles.form} onSubmitAction={submit}>
-      <Input
+      <PasswordInput
         id="current-password"
         name="current"
         label="Current password"
-        type="password"
         autoComplete="current-password"
         required
         maxLength={128}
       />
-      <Input
+      <PasswordInput
         id="new-password"
         name="next"
         label="New password"
-        type="password"
         autoComplete="new-password"
         hint="Use at least eight characters."
         required
         minLength={8}
         maxLength={128}
       />
-      <Input
+      <PasswordInput
         id="confirm-password"
         name="confirmation"
         label="Confirm new password"
-        type="password"
         autoComplete="new-password"
         required
         minLength={8}
@@ -72,13 +69,19 @@ export function ChangePasswordForm() {
           {problem}
         </p>
       )}
-      <Button
-        type="submit"
-        icon={<Icon name="lock" />}
-        loadingLabel="Updating password…"
-      >
-        Update password
-      </Button>
+      <div className={styles.footer}>
+        <p id="password-change-note">
+          Updating your password signs you out on all devices.
+        </p>
+        <Button
+          type="submit"
+          icon={<Icon name="lock" />}
+          loadingLabel="Updating password…"
+          aria-describedby="password-change-note"
+        >
+          Update password
+        </Button>
+      </div>
     </Form>
   );
 }

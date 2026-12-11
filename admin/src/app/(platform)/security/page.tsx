@@ -3,7 +3,7 @@ import { ChangePasswordForm } from "@/features/auth/change-password-form";
 import { LogoutButton } from "@/features/auth/logout-button";
 import { platformAccess } from "@/features/platform/access";
 import { LoadingState } from "@/shared/ui/loading-state";
-import { PageHeader } from "@/shared/ui/page-header";
+import { Icon } from "@/shared/ui/icon";
 import styles from "./security.module.css";
 
 // An authentication redirect can prevent this segment from rendering.
@@ -13,28 +13,68 @@ async function SecuritySettings() {
   const access = await platformAccess();
   if (!access.profile) return access.blocked;
   return (
-    <>
-      <PageHeader
-        title="Security & MFA"
-        description="Manage access to your platform account."
-      />
+    <div className={styles.workspace}>
+      <header className={styles.hero}>
+        <span className={styles.heroIcon}>
+          <Icon name="security" size={26} />
+        </span>
+        <div className={styles.heroCopy}>
+          <h1>Security &amp; MFA</h1>
+          <p>Manage your password, authenticator app, and active sessions.</p>
+        </div>
+      </header>
+
       <div className={styles.panels}>
         <section className={styles.panel} aria-labelledby="password-heading">
-          <h2 id="password-heading">Change password</h2>
-          <p>Updating your password signs you out of all sessions.</p>
+          <div className={styles.panelHeader}>
+            <span className={styles.panelIcon}>
+              <Icon name="key" />
+            </span>
+            <div>
+              <h2 id="password-heading">Change password</h2>
+              <p>Verify your current password to set a new one.</p>
+            </div>
+          </div>
           <ChangePasswordForm />
         </section>
-        <section className={styles.panel} aria-labelledby="sessions-heading">
-          <h2 id="sessions-heading">Authenticator and sessions</h2>
-          <p>
-            Authenticator app verification is required for every sign-in.
-            Contact a platform operator if you lose access to your
-            authenticator.
-          </p>
-          <LogoutButton allSessions label="Sign out of all sessions" />
-        </section>
+
+        <div className={styles.sidePanels}>
+          <section
+            className={styles.panel}
+            aria-labelledby="authenticator-heading"
+          >
+            <div className={styles.panelHeader}>
+              <span className={styles.panelIcon}>
+                <Icon name="check" />
+              </span>
+              <div>
+                <h2 id="authenticator-heading">Authenticator app</h2>
+                <p>
+                  Sign-in requires a fresh code from your authenticator app.
+                </p>
+              </div>
+            </div>
+            <p className={styles.support}>
+              Contact a platform operator if you lose access to your
+              authenticator.
+            </p>
+          </section>
+
+          <section className={styles.panel} aria-labelledby="sessions-heading">
+            <div className={styles.panelHeader}>
+              <span className={styles.panelIcon}>
+                <Icon name="logout" />
+              </span>
+              <div>
+                <h2 id="sessions-heading">Active sessions</h2>
+                <p>Sign out of the platform on every device.</p>
+              </div>
+            </div>
+            <LogoutButton allSessions label="Sign out of all sessions" />
+          </section>
+        </div>
       </div>
-    </>
+    </div>
   );
 }
 

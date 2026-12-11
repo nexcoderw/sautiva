@@ -28,32 +28,6 @@
 .form > button {
   margin-block-start: 0.375rem;
 }
-.visibility {
-  display: grid;
-  place-items: center;
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--ui-muted);
-  cursor: pointer;
-  transition:
-    background-color 200ms ease,
-    color 200ms ease,
-    transform 200ms var(--motion-ease);
-}
-.visibility:hover {
-  color: var(--ui-primary);
-  background: var(--ui-accent);
-}
-.visibility:active {
-  transform: scale(0.92);
-}
-.visibility:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: -2px;
-}
 .problem {
   display: flex;
   align-items: flex-start;
@@ -127,16 +101,11 @@
   line-height: 1.65;
 }
 @media (prefers-reduced-motion: reduce) {
-  .visibility,
   .link {
     transition: none;
   }
-  .visibility:active {
-    transform: none;
-  }
 }
 @media (forced-colors: active) {
-  .visibility:focus-visible,
   .link:focus-visible {
     outline-color: Highlight;
   }
