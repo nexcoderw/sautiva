@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "dev:api": "cd api && uv run uvicorn app.main:app --env-file .env.local --reload --port 8000",
+    "dev:api": "cd api && uv run python -m uvicorn app.main:app --env-file .env.local --reload --port 8000",
     "dev:admin": "npm run dev --workspace admin",
     "dev:organization": "npm run dev --workspace organization",
     "dev": "concurrently -k -n API,ADMIN,ORG \"npm run dev:api\" \"npm run dev:admin\" \"npm run dev:organization\"",
