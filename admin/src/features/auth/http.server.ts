@@ -29,7 +29,13 @@ export async function boundedJson(
 }
 
 type Operation =
-  "login" | "me" | "refresh" | "logout" | "logout-all" | "change-password";
+  | "login/start"
+  | "login/verify"
+  | "me"
+  | "refresh"
+  | "logout"
+  | "logout-all"
+  | "change-password";
 
 export async function callPlatform(
   operation: Operation,
@@ -48,14 +54,16 @@ export async function callPlatform(
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(
-        operation === "login" ? platformLoginTimeout : platformAuthTimeout,
+        operation.startsWith("login/")
+          ? platformLoginTimeout
+          : platformAuthTimeout,
       ),
     },
   );
   const retryAfter = response.headers.get("retry-after");
   if (
     response.status !== 200 ||
-    !["login", "refresh", "me"].includes(operation)
+    !["login/start", "login/verify", "refresh", "me"].includes(operation)
   ) {
     await response.body?.cancel().catch(() => undefined);
     return { status: response.status, retryAfter, value: null };

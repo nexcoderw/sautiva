@@ -4,7 +4,7 @@ const development = process.env.NODE_ENV === "development";
 export const platformAuthTimeout = development ? 45_000 : 5_000;
 export const platformLoginTimeout = development ? 120_000 : platformAuthTimeout;
 
-// The login route checks the new session before it responds.
+// Keep the browser deadline longer than either sign-in step.
 export const browserAuthTimeout = development
   ? platformLoginTimeout + platformAuthTimeout + 15_000
   : 20_000;

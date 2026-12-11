@@ -20,10 +20,26 @@ class AuthInput(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
-class LoginRequest(AuthInput):
+TotpCode = Annotated[str, Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")]
+
+
+class LoginCredentials(AuthInput):
     email: NormalizedEmail
     password: PasswordInput
-    totp_code: Annotated[str, Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")]
+
+
+class LoginRequest(LoginCredentials):
+    totp_code: TotpCode
+
+
+class VerifyLoginRequest(AuthInput):
+    challenge: Annotated[SecretStr, Field(min_length=43, max_length=43)]
+    totp_code: TotpCode
+
+
+class LoginChallengeResponse(BaseModel):
+    challenge: str
+    expires_in: int
 
 
 class RefreshRequest(AuthInput):

@@ -36,7 +36,7 @@ from app.main import create_app
 from app.modules.audit.models import AuditAction, PlatformAuditLog
 from app.modules.auth import service as auth_service
 from app.modules.auth import totp
-from app.modules.auth.models import AuthSession, PlatformTotp
+from app.modules.auth.models import AuthSession, PlatformLoginChallenge, PlatformTotp
 from app.modules.auth.tokens import digest_refresh_token, refresh_session_id
 from app.modules.users.models import PlatformRole, User, UserStatus
 
@@ -330,6 +330,84 @@ def test_login_verifies_totp_at_request_receipt(client, monkeypatch):
     assert login(client, code=code).status_code == 401
 
 
+def start_login(client, password=PASSWORD):
+    return client.post(
+        f"{PREFIX}/login/start", json={"email": EMAIL, "password": password}
+    )
+
+
+def verify_login(client, challenge, code):
+    return client.post(
+        f"{PREFIX}/login/verify", json={"challenge": challenge, "totp_code": code}
+    )
+
+
+def wrong_authenticator_code(client):
+    valid_codes = {
+        totp.code_at_step(client.totp_secrets[EMAIL], step)
+        for step in range(client.totp_step - 1, client.totp_step + 2)
+    }
+    return next(f"{code:06d}" for code in range(4) if f"{code:06d}" not in valid_codes)
+
+
+def test_split_login_issues_session_only_after_mfa(client):
+    provision(client)
+    assert start_login(client, "wrong password").status_code == 401
+    started = start_login(client)
+    assert started.status_code == 200
+    assert set(started.json()) == {"challenge", "expires_in"}
+    assert started.headers["Cache-Control"] == "no-store"
+    challenge = started.json()["challenge"]
+    assert (
+        client.get(
+            f"{PREFIX}/me", headers={"Authorization": f"Bearer {challenge}"}
+        ).status_code
+        == 401
+    )
+    assert (
+        verify_login(client, challenge, wrong_authenticator_code(client)).status_code
+        == 401
+    )
+    client.totp_step += 1
+    code = totp.code_at_step(client.totp_secrets[EMAIL], client.totp_step)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(lambda _: verify_login(client, challenge, code), range(2))
+        )
+    assert sorted(result.status_code for result in results) == [200, 410]
+    session = next(result.json() for result in results if result.status_code == 200)
+    assert client.get(f"{PREFIX}/me", headers=headers(session)).status_code == 200
+    assert verify_login(client, challenge, code).status_code == 410
+
+
+def test_split_login_rejects_old_challenges_and_limits_guesses(client):
+    provision(client)
+    first = start_login(client).json()["challenge"]
+    second = start_login(client).json()["challenge"]
+    code = wrong_authenticator_code(client)
+    assert verify_login(client, first, code).status_code == 410
+    for _ in range(client.app.state.platform_auth.settings.auth_login_email_limit):
+        assert verify_login(client, second, code).status_code == 401
+    current = start_login(client).json()["challenge"]
+    assert verify_login(client, current, code).status_code == 429
+
+    async def expire_challenge():
+        async with client.app.state.database.sessions.begin() as db:
+            await db.execute(
+                update(PlatformLoginChallenge).values(
+                    expires_at=datetime.now(UTC) - timedelta(seconds=1)
+                )
+            )
+
+    client.portal.call(expire_challenge)
+    assert verify_login(client, current, code).status_code == 410
+
+
+def test_split_login_requires_existing_mfa_enrollment(client):
+    provision(client, enrolled=False)
+    assert start_login(client).status_code == 403
+
+
 def test_login_profile_and_token_storage(client):
     provision(client)
     assert client.get(f"{PREFIX}/me").status_code == 401
@@ -545,6 +623,7 @@ def test_migration_upgrade_downgrade_and_metadata_parity(migration_target):
 
     expected = {
         "platform_totp",
+        "platform_login_challenges",
         "users",
         "auth_sessions",
         "platform_audit_logs",

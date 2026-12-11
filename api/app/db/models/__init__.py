@@ -6,7 +6,12 @@ Alembic consumes this metadata after those imports have registered the tables.
 
 from app.db.base import Base
 from app.modules.audit.models import PlatformAuditLog
-from app.modules.auth.models import AuthSession, LoginRateBucket, PlatformTotp
+from app.modules.auth.models import (
+    AuthSession,
+    LoginRateBucket,
+    PlatformLoginChallenge,
+    PlatformTotp,
+)
 from app.modules.users.models import User
 
 target_metadata = Base.metadata
@@ -15,6 +20,7 @@ __all__ = [
     "AuthSession",
     "LoginRateBucket",
     "PlatformAuditLog",
+    "PlatformLoginChallenge",
     "PlatformTotp",
     "User",
     "target_metadata",

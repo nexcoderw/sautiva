@@ -16,6 +16,8 @@ Open [Sautiva Admin](http://admin.localhost:4000/login). Sign in with a provisio
 
 The local configuration defaults to `http://admin.localhost:4000` and `http://127.0.0.1:8000`. With the default admin origin, `http://localhost:4000` and `http://localhost:4000/login` both redirect to `http://admin.localhost:4000/login`, where the browser keeps the admin session cookie on its own hostname. Copy `.env.local.example` to `.env.local` to override these origins. Open the exact configured admin origin when using a custom setting.
 
+The login page checks the email and password before opening `/verify`. The verification page submits the authenticator code using a five-minute HttpOnly challenge cookie. A new sign-in replaces the previous pending challenge for that account. Apply the API migration for platform sign-in challenges before running the updated admin.
+
 If code verification returns 503 in development, check the API's `/ready` endpoint. The admin allows extra time for requests to a local API backed by hosted PostgreSQL. See the [API README](../api/README.md#sessions-and-health) for database connection settings.
 
 ## Production

@@ -34,6 +34,10 @@ export function apiOrigin() {
 export const cookieName = production
   ? "__Host-sautiva-admin"
   : "sautiva-admin-dev";
+export const challengeCookieName = production
+  ? "__Host-sautiva-admin-mfa"
+  : "sautiva-admin-mfa-dev";
+
 export const sessionLifetime = 7 * 24 * 60 * 60 * 1000;
 
 export function requestHostMatches(headers: Headers) {

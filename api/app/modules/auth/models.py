@@ -37,6 +37,17 @@ class LoginRateBucket(Base):
     attempts: Mapped[int]
 
 
+class PlatformLoginChallenge(Base):
+    __tablename__ = "platform_login_challenges"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    password_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PlatformTotp(CreatedAtMixin, Base):
     __tablename__ = "platform_totp"
 
