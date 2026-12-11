@@ -213,8 +213,15 @@ export async function mutateSession(request: NextRequest, operation: Mutation) {
       operation === "change-password"
         ? passwordInput.safeParse(await jsonInput(request))
         : null;
-    if (body && !body.success)
-      return reply({ message: "Check your password entries." }, 422);
+    if (body && !body.success) {
+      const mismatch = body.error.issues.find(
+        (issue) => issue.code === "custom",
+      );
+      return reply(
+        { message: mismatch?.message ?? "Check your password entries." },
+        422,
+      );
+    }
     const id = request.cookies.get(cookieName)?.value;
     if (!id) return clear(reply({ message: "Sign in to continue." }, 401));
     const active = await sessionTokens(id);
@@ -230,6 +237,14 @@ export async function mutateSession(request: NextRequest, operation: Mutation) {
         },
         401,
       );
+    }
+    if (operation === "change-password" && result.status === 204) {
+      // The API already revoked all sessions. Clear the browser credentials
+      // even if a concurrent refresh changed the session-store record.
+      await replaceSession(id, active.raw, null).catch(() => false);
+      const response = clear(reply({ ok: true }));
+      response.cookies.set(challengeCookieName, "", { ...cookie, maxAge: 0 });
+      return response;
     }
     if (result.status !== 204 && result.status !== 401)
       return upstreamError(result.status, result.retryAfter);
