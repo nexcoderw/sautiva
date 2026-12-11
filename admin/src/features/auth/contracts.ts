@@ -5,7 +5,16 @@ const password = z.string().min(1).max(128);
 export const loginInput = z.strictObject({
   email: z.string().trim().email().max(254),
   password,
+});
+
+export const verifyInput = z.strictObject({
   totp_code: z.string().regex(/^[0-9]{6}$/u),
+});
+
+export const challengeToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
+export const loginChallenge = z.object({
+  challenge: challengeToken,
+  expires_in: z.number().int().positive().max(300),
 });
 
 export const passwordInput = z.strictObject({
