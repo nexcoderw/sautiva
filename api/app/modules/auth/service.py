@@ -59,17 +59,13 @@ class PlatformAuth:
         factor.last_used_step = step
         return True
 
-    async def login(
+    async def check_login_password(
         self,
         db: AsyncSession,
         email: str,
         password: str,
-        totp_code: str,
         ip_address: str | None,
-        user_agent: str | None,
-    ) -> TokenPair:
-        # Judge the code when the request arrives, before database and password checks.
-        received_at = datetime.now(UTC)
+    ) -> tuple[UUID | None, str, str | None]:
         async with db.begin():
             allowed = await allow_attempts(
                 db,
@@ -100,12 +96,27 @@ class PlatformAuth:
             verify_password, password, known_hash, limiter=self.password_workers
         )
 
+        return (candidate_id if valid else None), known_hash, rehash
+
+    async def login(
+        self,
+        db: AsyncSession,
+        email: str,
+        password: str,
+        totp_code: str,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> TokenPair:
+        # Judge the code when the request arrives, before database and password checks.
+        received_at = datetime.now(UTC)
+        candidate_id, known_hash, rehash = await self.check_login_password(
+            db, email, password, ip_address
+        )
+
         pair = None
         async with db.begin():
             user = (
-                await lock_user(db, candidate_id)
-                if valid and candidate_id is not None
-                else None
+                await lock_user(db, candidate_id) if candidate_id is not None else None
             )
             now = datetime.now(UTC)
             if (
