@@ -75,7 +75,13 @@ Set `JWT_SECRET` in the ignored environment file or deployment secret store to a
 
 PostgreSQL accounts for login attempts across workers and atomically rejects reuse of an accepted authenticator time step. Seeds are encrypted at rest with the separate MFA key. Expired buckets are pruned in bounded batches. The API uses the ASGI client address; deployments behind proxies must configure Uvicorn to trust only the controlled proxy addresses. Keep auth request and response bodies out of proxy and application logs.
 
-### Apply the first schema revision
+### Password and authenticator steps
+
+`POST /api/v1/platform/auth/login/start` checks the credentials and returns a five-minute opaque challenge. It requires an enrolled authenticator. `POST /api/v1/platform/auth/login/verify` accepts that challenge and the six-digit code. PostgreSQL stores only the challenge hash and allows one pending challenge per user. The API limits code attempts per user across challenges and consumes the challenge when it issues tokens. The combined `POST /api/v1/platform/auth/login` endpoint remains available to existing clients.
+
+Apply revision `20261211_01` before deploying the API and admin versions that use the split flow. This revision adds the challenge table. A rollback of that revision discards pending challenges, so anyone mid-sign-in must start again.
+
+### Apply the authentication schema
 
 Review the offline SQL, then verify upgrade and downgrade against a disposable PostgreSQL database. An operator can apply the reviewed revision to the approved development target using the following commands from `api/`. Check the Neon branch and direct migration URL before connecting.
 
