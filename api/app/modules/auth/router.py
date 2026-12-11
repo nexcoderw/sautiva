@@ -1,4 +1,5 @@
 from collections.abc import Callable, Coroutine
+from datetime import UTC, datetime
 from ipaddress import ip_address
 from logging import getLogger
 from typing import Annotated, Any
@@ -9,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.modules.auth.challenges import begin_login, finish_login
 from app.modules.auth.dependencies import (
     AuthDatabase,
     AuthService,
@@ -20,10 +22,13 @@ from app.modules.auth.errors import AuthError
 from app.modules.auth.schemas import (
     AuthErrorResponse,
     ChangePasswordRequest,
+    LoginChallengeResponse,
+    LoginCredentials,
     LoginRequest,
     PlatformProfile,
     RefreshRequest,
     TokenPair,
+    VerifyLoginRequest,
 )
 from app.modules.auth.sessions import logout, refresh
 from app.modules.users.models import PlatformRole, User
@@ -145,6 +150,66 @@ async def login_endpoint(
             payload.email,
             payload.password.get_secret_value(),
             payload.totp_code,
+            *client_info(request),
+        )
+
+
+@router.post(
+    "/login/start",
+    summary="Verify platform login credentials",
+    description="Exchange valid superadmin credentials for a five-minute authenticator challenge. No access or refresh tokens are issued.",
+    responses=body_errors
+    | rate_errors
+    | {
+        403: {
+            "model": AuthErrorResponse,
+            "description": "Authenticator enrollment required.",
+        },
+    },
+)
+async def start_login_endpoint(
+    payload: LoginCredentials,
+    request: Request,
+    auth: AuthService,
+    database: AuthDatabase,
+) -> LoginChallengeResponse:
+    async with database.login_session() as db:
+        return await begin_login(
+            db,
+            auth,
+            payload.email,
+            payload.password.get_secret_value(),
+            client_info(request)[0],
+        )
+
+
+@router.post(
+    "/login/verify",
+    summary="Verify a platform authenticator code",
+    description="Consume a valid login challenge and a fresh authenticator code to issue a platform token pair.",
+    responses=body_errors
+    | rate_errors
+    | {
+        410: {
+            "model": AuthErrorResponse,
+            "description": "Sign-in challenge is expired, replaced, or consumed.",
+        },
+    },
+)
+async def verify_login_endpoint(
+    payload: VerifyLoginRequest,
+    request: Request,
+    auth: AuthService,
+    database: AuthDatabase,
+) -> TokenPair:
+    received_at = datetime.now(UTC)
+    async with database.login_session() as db:
+        return await finish_login(
+            db,
+            auth,
+            payload.challenge.get_secret_value(),
+            payload.totp_code,
+            received_at,
             *client_info(request),
         )
 
