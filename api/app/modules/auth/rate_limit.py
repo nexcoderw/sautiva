@@ -15,7 +15,6 @@ async def allow_attempts(
     now = await db.scalar(select(func.now()))
     assert now is not None
     duration = settings.auth_login_window_seconds
-    window = datetime.fromtimestamp(int(now.timestamp()) // duration * duration, tz=UTC)
 
     expired = (
         select(LoginRateBucket.bucket_key, LoginRateBucket.window_start)
@@ -33,25 +32,34 @@ async def allow_attempts(
     )
 
     for value, limit in budgets:
-        bucket_key = digest(key.encode(), value.encode(), "sha256").hex()
-        statement = (
-            insert(LoginRateBucket)
-            .values(
-                bucket_key=bucket_key,
-                window_start=window,
-                expires_at=window + timedelta(seconds=duration),
-                attempts=1,
-            )
-            .on_conflict_do_update(
-                index_elements=[
-                    LoginRateBucket.bucket_key,
-                    LoginRateBucket.window_start,
-                ],
-                set_={"attempts": LoginRateBucket.attempts + 1},
-                where=LoginRateBucket.attempts < limit,
-            )
-            .returning(LoginRateBucket.attempts)
-        )
-        if await db.scalar(statement) is None:
+        if not await consume_attempt(db, key, value, limit, now, duration):
             return False
     return True
+
+
+async def consume_attempt(
+    db: AsyncSession,
+    key: str,
+    value: str,
+    limit: int,
+    now: datetime,
+    duration: int,
+) -> bool:
+    window = datetime.fromtimestamp(int(now.timestamp()) // duration * duration, tz=UTC)
+    bucket_key = digest(key.encode(), value.encode(), "sha256").hex()
+    statement = (
+        insert(LoginRateBucket)
+        .values(
+            bucket_key=bucket_key,
+            window_start=window,
+            expires_at=window + timedelta(seconds=duration),
+            attempts=1,
+        )
+        .on_conflict_do_update(
+            index_elements=[LoginRateBucket.bucket_key, LoginRateBucket.window_start],
+            set_={"attempts": LoginRateBucket.attempts + 1},
+            where=LoginRateBucket.attempts < limit,
+        )
+        .returning(LoginRateBucket.attempts)
+    )
+    return await db.scalar(statement) is not None
