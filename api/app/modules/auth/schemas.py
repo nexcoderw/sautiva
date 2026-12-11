@@ -2,7 +2,15 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from app.core.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from app.modules.users.models import PlatformRole, UserStatus
@@ -49,6 +57,19 @@ class RefreshRequest(AuthInput):
 class ChangePasswordRequest(AuthInput):
     current_password: PasswordInput
     new_password: NewPassword
+    confirm_password: NewPassword
+
+    @field_validator("confirm_password")
+    @classmethod
+    def validate_confirmation(
+        cls, confirmation: SecretStr, info: ValidationInfo
+    ) -> SecretStr:
+        new_password = info.data.get("new_password")
+        if new_password is not None and confirmation != new_password:
+            raise PydanticCustomError(
+                "password_confirmation_mismatch", "New passwords must match."
+            )
+        return confirmation
 
 
 class TokenPair(BaseModel):
