@@ -2,19 +2,22 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import {
   adminOrigin,
+  challengeCookieName,
   cookieName,
   production,
   requestHostMatches,
   sessionLifetime,
 } from "./config.server";
-import { loginInput, passwordInput, tokenPair } from "./contracts";
-import { boundedJson, callPlatform } from "./http.server";
 import {
-  activeRecord,
-  parseProfile,
-  sessionTokens,
-  verifySession,
-} from "./session.server";
+  challengeToken,
+  loginChallenge,
+  loginInput,
+  passwordInput,
+  tokenPair,
+  verifyInput,
+} from "./contracts";
+import { boundedJson, callPlatform } from "./http.server";
+import { activeRecord, sessionTokens, verifySession } from "./session.server";
 import {
   createSession,
   newSessionId,
@@ -63,10 +66,7 @@ async function jsonInput(request: NextRequest) {
 
 function upstreamError(status: number, retryAfter: string | null) {
   if (status === 401)
-    return reply(
-      { message: "Check your credentials and use a fresh authenticator code." },
-      401,
-    );
+    return reply({ message: "Sign in again to continue." }, 401);
   if (status === 403)
     return reply({ message: "Your account does not have access." }, 403);
   if (status === 422)
@@ -89,23 +89,69 @@ export async function login(request: NextRequest) {
       return reply({ message: "Request origin denied." }, 403);
     const input = loginInput.safeParse(await jsonInput(request));
     if (!input.success)
+      return reply({ message: "Enter a valid email and password." }, 422);
+    const result = await callPlatform("login/start", { body: input.data });
+    if (result.status === 401)
+      return reply({ message: "Check your email and password." }, 401);
+    if (result.status === 403)
       return reply(
-        { message: "Enter a valid email, password, and six-digit code." },
-        422,
+        { message: "Enroll an authenticator before signing in." },
+        403,
       );
-    const result = await callPlatform("login", { body: input.data });
     if (result.status !== 200)
       return upstreamError(result.status, result.retryAfter);
+
+    const pending = loginChallenge.parse(result.value);
+    const response = reply({ ok: true });
+    response.cookies.set(challengeCookieName, pending.challenge, {
+      ...cookie,
+      maxAge: pending.expires_in,
+    });
+    return response;
+  } catch {
+    return upstreamError(503, null);
+  }
+}
+
+function expiredLogin() {
+  const response = reply(
+    { message: "Verification expired. Sign in again." },
+    410,
+  );
+  response.cookies.set(challengeCookieName, "", { ...cookie, maxAge: 0 });
+  return response;
+}
+
+export async function verifyLogin(request: NextRequest) {
+  try {
+    if (!originAllowed(request))
+      return reply({ message: "Request origin denied." }, 403);
+    const input = verifyInput.safeParse(await jsonInput(request));
+    if (!input.success)
+      return reply({ message: "Enter a six-digit authenticator code." }, 422);
+    const pending = challengeToken.safeParse(
+      request.cookies.get(challengeCookieName)?.value,
+    );
+    if (!pending.success) return expiredLogin();
+    const result = await callPlatform("login/verify", {
+      body: { challenge: pending.data, ...input.data },
+    });
+    if (result.status === 410) return expiredLogin();
+    if (result.status === 401)
+      return reply(
+        {
+          message:
+            "That authenticator code is invalid or expired. Try a fresh code.",
+        },
+        401,
+      );
+    if (result.status !== 200)
+      return upstreamError(result.status, result.retryAfter);
+
+    // The API created the session after checking both factors and the current
+    // role. The dashboard still validates that session through /me.
     const tokens = tokenPair.parse(result.value);
     try {
-      const profile = await callPlatform("me", { token: tokens.access_token });
-      if (profile.status !== 200) {
-        await callPlatform("logout", { token: tokens.access_token }).catch(
-          () => undefined,
-        );
-        return upstreamError(profile.status, profile.retryAfter);
-      }
-      parseProfile(profile.value);
       const previousId = request.cookies.get(cookieName)?.value;
       if (previousId) {
         const previous = await readSession(previousId);
@@ -117,6 +163,7 @@ export async function login(request: NextRequest) {
         activeRecord(tokens, Date.now() + sessionLifetime),
       );
       const response = reply({ ok: true });
+      response.cookies.set(challengeCookieName, "", { ...cookie, maxAge: 0 });
       response.cookies.set(cookieName, id, {
         ...cookie,
         maxAge: sessionLifetime / 1000,
