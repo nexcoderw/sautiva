@@ -60,10 +60,14 @@ class AuthRoute(APIRoute):
                 if request.method == "POST":
                     request = await bounded_request(request)
                 response = await original(request)
-            except RequestValidationError:
-                raise HTTPException(
-                    422, "Invalid authentication request.", headers=_NO_STORE
-                ) from None
+            except RequestValidationError as exc:
+                detail = "Invalid authentication request."
+                if any(
+                    error["type"] == "password_confirmation_mismatch"
+                    for error in exc.errors()
+                ):
+                    detail = "New passwords must match."
+                raise HTTPException(422, detail, headers=_NO_STORE) from None
             except AuthError as exc:
                 headers = dict(_NO_STORE)
                 if exc.status_code == 401:
@@ -262,9 +266,19 @@ async def me_endpoint(
 @router.post(
     "/change-password",
     status_code=204,
-    summary="Change the current user's password",
-    description="Verify the existing password and revoke all sessions after the change.",
-    responses=protected_errors | body_errors | rate_errors,
+    summary="Change your platform superadmin password",
+    description="Requires an authenticated superadmin session, the current password, "
+    "and matching new and confirmation passwords of 8–128 characters. "
+    "A successful change revokes all sessions and requires signing in again.",
+    responses=protected_errors
+    | body_errors
+    | rate_errors
+    | {
+        422: {
+            "model": AuthErrorResponse,
+            "description": "Invalid password entries, mismatched confirmation, or unchanged password.",
+        },
+    },
 )
 async def change_password_endpoint(
     payload: ChangePasswordRequest,
