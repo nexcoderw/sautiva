@@ -539,11 +539,31 @@ def test_password_change_checks_current_password_and_revokes_all_sessions(client
     first = login(client).json()
     other = login(client).json()
     route = f"{PREFIX}/change-password"
+    payload = {
+        "current_password": PASSWORD,
+        "new_password": NEW_PASSWORD,
+        "confirm_password": NEW_PASSWORD,
+    }
+    assert client.post(route, json=payload).status_code == 401
+    set_user(client, platform_role=PlatformRole.ADMIN)
+    assert client.post(route, headers=headers(first), json=payload).status_code == 403
+    set_user(client, platform_role=PlatformRole.SUPER_ADMIN)
+    rejected = client.post(
+        route,
+        headers=headers(first),
+        json=payload | {"confirm_password": "mismatched test-only password"},
+    )
+    assert rejected.status_code == 422
+    assert rejected.json() == {"detail": "New passwords must match."}
     assert (
         client.post(
             route,
             headers=headers(first),
-            json={"current_password": "wrong", "new_password": NEW_PASSWORD},
+            json={
+                "current_password": "wrong",
+                "new_password": NEW_PASSWORD,
+                "confirm_password": NEW_PASSWORD,
+            },
         ).status_code
         == 401
     )
@@ -552,7 +572,11 @@ def test_password_change_checks_current_password_and_revokes_all_sessions(client
         client.post(
             route,
             headers=headers(first),
-            json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+            json={
+                "current_password": PASSWORD,
+                "new_password": NEW_PASSWORD,
+                "confirm_password": NEW_PASSWORD,
+            },
         ).status_code
         == 204
     )
@@ -582,13 +606,21 @@ def test_password_change_throttle_is_separate_from_login(client):
         failed = client.post(
             route,
             headers=headers(pair),
-            json={"current_password": "wrong", "new_password": NEW_PASSWORD},
+            json={
+                "current_password": "wrong",
+                "new_password": NEW_PASSWORD,
+                "confirm_password": NEW_PASSWORD,
+            },
         )
         assert failed.status_code == 401
     blocked = client.post(
         route,
         headers=headers(pair),
-        json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+        json={
+            "current_password": PASSWORD,
+            "new_password": NEW_PASSWORD,
+            "confirm_password": NEW_PASSWORD,
+        },
     )
     assert blocked.status_code == 429
     assert login(client).status_code == 200

@@ -17,10 +17,21 @@ export const loginChallenge = z.object({
   expires_in: z.number().int().positive().max(300),
 });
 
-export const passwordInput = z.strictObject({
-  current_password: password,
-  new_password: z.string().min(8).max(128),
-});
+const newPassword = z.string().min(8).max(128);
+
+export const passwordInput = z
+  .strictObject({
+    current_password: password,
+    new_password: newPassword,
+    confirm_password: newPassword,
+  })
+  .refine(
+    ({ new_password, confirm_password }) => new_password === confirm_password,
+    {
+      path: ["confirm_password"],
+      message: "New passwords must match.",
+    },
+  );
 
 export const tokenPair = z.object({
   access_token: z.string().min(1).max(2048),

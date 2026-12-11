@@ -11,9 +11,9 @@ from sqlalchemy.exc import DBAPIError
 from app.cli.create_superadmin import prompt, provisioning_error_message
 from app.core.config import Settings
 from app.core.security import hash_password, verify_password
-from app.db.session import get_database
+from app.db.session import get_database, get_db_session
 from app.main import create_app
-from app.modules.auth.dependencies import get_platform_auth
+from app.modules.auth.dependencies import get_platform_auth, get_platform_identity
 from app.modules.auth.schemas import ChangePasswordRequest
 from app.modules.auth.tokens import AccessIdentity, PlatformTokens
 from app.modules.users.validation import normalize_email
@@ -102,7 +102,11 @@ def test_new_password_length_is_shared_by_provisioning_and_password_changes(
     if allowed:
         assert prompt("development").password.get_secret_value() == password
         payload = ChangePasswordRequest.model_validate(
-            {"current_password": "previous password", "new_password": password}
+            {
+                "current_password": "previous password",
+                "new_password": password,
+                "confirm_password": password,
+            }
         )
         assert payload.new_password.get_secret_value() == password
         assert verify_password(password, hash_password(password))[0]
@@ -111,7 +115,11 @@ def test_new_password_length_is_shared_by_provisioning_and_password_changes(
             prompt("development")
         with pytest.raises(ValidationError):
             ChangePasswordRequest.model_validate(
-                {"current_password": "previous password", "new_password": password}
+                {
+                    "current_password": "previous password",
+                    "new_password": password,
+                    "confirm_password": password,
+                }
             )
         with pytest.raises(ValueError, match="8–128 characters"):
             hash_password(password)
@@ -142,3 +150,28 @@ def test_validation_and_body_limits_never_echo_secrets():
             "password_hash"
             not in schema["components"]["schemas"]["PlatformProfile"]["properties"]
         )
+
+
+@pytest.mark.parametrize(
+    ("confirmation", "detail"),
+    [
+        (None, "Invalid authentication request."),
+        ("different private password", "New passwords must match."),
+    ],
+)
+def test_change_password_requires_matching_confirmation(confirmation, detail):
+    app = create_app(Settings(app_env="development"))
+    app.dependency_overrides[get_platform_auth] = lambda: None
+    app.dependency_overrides[get_platform_identity] = lambda: None
+    app.dependency_overrides[get_db_session] = lambda: None
+    body = {
+        "current_password": "private current password",
+        "new_password": "private new password",
+    }
+    if confirmation is not None:
+        body["confirm_password"] = confirmation
+    with TestClient(app) as client:
+        response = client.post("/api/v1/platform/auth/change-password", json=body)
+        assert response.status_code == 422
+        assert response.json() == {"detail": detail}
+        assert response.headers["Cache-Control"] == "no-store"
