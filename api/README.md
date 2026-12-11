@@ -120,7 +120,7 @@ Start the API with `npm run dev:api` from the repository root. Wait for the next
 | `POST /login` | `email`, `password`, six-digit `totp_code` | `200`, access and refresh token pair |
 | `POST /refresh` | `refresh_token` | `200`, replacement token pair |
 | `GET /me` | Bearer access token | `200`, current profile |
-| `POST /change-password` | Bearer access token plus `current_password` and `new_password` | `204`, every user session revoked |
+| `POST /change-password` | Superadmin bearer access token and `current_password`, `new_password`, and matching `confirm_password` | `204`, every session for this superadmin revoked |
 | `POST /logout` | Bearer access token | `204`, current session revoked |
 | `POST /logout-all` | Bearer access token | `204`, every user session revoked |
 
