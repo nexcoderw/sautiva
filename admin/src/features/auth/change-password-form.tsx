@@ -17,13 +17,15 @@ export function ChangePasswordForm() {
     const input = passwordInput.safeParse({
       current_password: data.get("current"),
       new_password: data.get("next"),
+      confirm_password: data.get("confirmation"),
     });
-    if (
-      !input.success ||
-      input.data.new_password !== data.get("confirmation")
-    ) {
+    if (!input.success) {
+      const mismatch = input.error.issues.find(
+        (issue) => issue.code === "custom",
+      );
       setProblem(
-        "Enter your current password and matching new passwords of at least eight characters.",
+        mismatch?.message ??
+          "Enter your current password and a new password of at least eight characters.",
       );
       return;
     }
