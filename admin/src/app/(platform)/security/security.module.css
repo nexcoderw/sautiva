@@ -4,7 +4,7 @@
   inline-size: 100%;
   max-inline-size: 78rem;
   margin-inline: auto;
-  padding-inline: clamp(0.5rem, 3vw, 3.5rem);
+  padding-inline: clamp(2rem, 5vw, 5rem);
 }
 
 .hero {
@@ -70,23 +70,12 @@
   font-size: clamp(0.875rem, 2vw, 1rem);
 }
 
-.panels,
-.sidePanels {
-  display: grid;
-  gap: clamp(1rem, 2vw, 1.5rem);
-  align-items: start;
-  min-inline-size: 0;
-}
-
-.panels {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .panel {
   display: grid;
   gap: var(--space-6);
   min-inline-size: 0;
-  padding: clamp(1.25rem, 2.7vw, 2rem);
+  padding-block: clamp(1.25rem, 2.7vw, 2rem);
+  padding-inline: clamp(1.25rem, 4vw, 3rem);
   border: 1px solid var(--ui-divider);
   border-radius: var(--radius-panel);
   background: var(--ui-surface);
@@ -125,15 +114,9 @@
   font-size: var(--text-small);
 }
 
-@media (min-width: 72rem) {
-  .panels {
-    grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 1fr);
-  }
-}
-
 @media (max-width: 52rem) {
   .workspace {
-    padding-inline: clamp(0.25rem, 2vw, 0.75rem);
+    padding-inline: clamp(0.75rem, 3vw, 1.5rem);
   }
 }
 
