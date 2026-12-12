@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const localAdminOrigin = "http://admin.localhost:4000";
 
 const nextConfig: NextConfig = {
+  logging: { serverFunctions: false },
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
