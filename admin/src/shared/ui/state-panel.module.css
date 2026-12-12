@@ -1,0 +1,185 @@
+.panel {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-inline-size: 0;
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+}
+.panel[data-layout="page"] {
+  min-block-size: 100svh;
+  padding-block: var(--space-12);
+}
+.panel[data-layout="section"] {
+  min-block-size: min(36rem, 70svh);
+}
+.panel[data-layout="compact"] {
+  padding-block: var(--space-8);
+}
+.brand {
+  display: flex;
+  justify-content: center;
+  margin-block-end: var(--space-8);
+}
+.illustration {
+  position: relative;
+  inline-size: 14rem;
+  max-inline-size: 100%;
+  block-size: 10rem;
+  margin-block-end: var(--space-6);
+  color: var(--ui-primary);
+  animation: arrive 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.scene {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+}
+.frame {
+  fill: var(--ui-subtle);
+  stroke: var(--ui-divider);
+  stroke-width: 1.5;
+}
+.rule {
+  fill: none;
+  stroke: var(--ui-divider);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.accent {
+  fill: var(--brand-500);
+}
+.detail {
+  fill: var(--ui-divider);
+}
+.glyph {
+  position: absolute;
+  inset-block-start: 3rem;
+  inset-inline-start: calc(50% - 2.5rem);
+  display: grid;
+  place-items: center;
+  inline-size: 5rem;
+  block-size: 5rem;
+  border: 1px solid var(--ui-divider);
+  border-radius: var(--radius-panel);
+  background: var(--ui-surface);
+  box-shadow: var(--shadow-panel);
+}
+.code {
+  display: inline-flex;
+  margin-block-end: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--ui-divider);
+  border-radius: var(--radius-pill);
+  color: var(--ui-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.title {
+  max-inline-size: 28ch;
+  font-size: var(--text-caption);
+}
+.description {
+  max-inline-size: 46ch;
+  margin-block-start: var(--space-3);
+  color: var(--ui-muted);
+  font-size: var(--text-body);
+  text-wrap: pretty;
+}
+.actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  inline-size: 100%;
+  max-inline-size: 26rem;
+  margin-block-start: var(--space-6);
+}
+.hint {
+  max-inline-size: 48ch;
+  margin-block-start: var(--space-6);
+  color: var(--ui-muted);
+  font-size: var(--text-small);
+}
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  max-inline-size: 100%;
+}
+.spinner {
+  flex: 0 0 auto;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 2px solid var(--ui-divider);
+  border-block-start-color: var(--ui-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.loadingTitle {
+  min-inline-size: 0;
+  max-inline-size: 28ch;
+  color: var(--ui-muted);
+  font-size: var(--text-body);
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: start;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.panel[data-layout="compact"] .illustration {
+  inline-size: 11rem;
+  block-size: 8rem;
+  margin-block-end: var(--space-4);
+}
+.panel[data-layout="compact"] .glyph {
+  inset-block-start: 2rem;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@media (max-width: 30rem) {
+  .actions {
+    flex-direction: column;
+    align-items: center;
+    max-inline-size: 20rem;
+  }
+  .actions > * {
+    inline-size: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .illustration,
+  .spinner {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .spinner {
+    border-color: GrayText;
+    border-block-start-color: Highlight;
+  }
+  .frame,
+  .rule,
+  .glyph {
+    stroke: CanvasText;
+    border-color: CanvasText;
+  }
+  .accent,
+  .detail {
+    fill: CanvasText;
+  }
+}
