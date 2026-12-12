@@ -12,6 +12,13 @@ from app.modules.auth.models import (
     PlatformLoginChallenge,
     PlatformTotp,
 )
+from app.modules.organizations.models import (
+    Organization,
+    OrganizationAudit,
+    OwnerEnrollment,
+    OwnerInvitation,
+    OwnerMembership,
+)
 from app.modules.users.models import User
 
 target_metadata = Base.metadata
@@ -19,6 +26,11 @@ target_metadata = Base.metadata
 __all__ = [
     "AuthSession",
     "LoginRateBucket",
+    "Organization",
+    "OrganizationAudit",
+    "OwnerEnrollment",
+    "OwnerInvitation",
+    "OwnerMembership",
     "PlatformAuditLog",
     "PlatformLoginChallenge",
     "PlatformTotp",
