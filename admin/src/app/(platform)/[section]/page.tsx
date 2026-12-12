@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { platformAccess } from "@/features/platform/access";
 import { navigationLinks } from "@/features/platform/navigation-links";
 import { EmptyState } from "@/shared/ui/empty-state";
@@ -15,6 +15,7 @@ async function Section({ params }: { params: SectionParams }) {
   const access = await platformAccess();
   if (!access.profile) return access.blocked;
   const { section } = await params;
+  if (section === "owner-invitations") redirect("/organizations");
   const link = navigationLinks.find(
     ({ href }) => href === `/${section}` && href !== "/security",
   );

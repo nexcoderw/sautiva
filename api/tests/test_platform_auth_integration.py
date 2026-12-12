@@ -714,3 +714,196 @@ def test_mfa_migration_revokes_password_only_sessions(migration_target):
         asyncio.run(assert_revoked())
     finally:
         command.downgrade(config, "base")
+
+
+def test_organization_registration_owner_delivery_and_activation(client, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    from app.modules.organizations import delivery, enrollment
+    from app.modules.organizations.models import OrganizationAudit, OwnerMembership
+
+    settings = client.app.state.settings.model_copy(
+        update={
+            "owner_invitation_email_enabled": True,
+            "owner_invitation_preview_enabled": True,
+            "owner_invitation_encryption_key": SecretStr(
+                Fernet.generate_key().decode()
+            ),
+            "owner_invitation_resend_key": SecretStr("test-only"),
+            "owner_invitation_sender": "test@example.com",
+        }
+    )
+    client.app.state.settings = settings
+    sent = []
+
+    async def capture_email(_settings, recipient, subject, message, _key):
+        sent.append((recipient, subject, message))
+        return delivery.Outcome.CONFIRMED
+
+    monkeypatch.setattr(delivery, "send_email", capture_email)
+    monkeypatch.setattr(enrollment, "send_email", capture_email)
+    monkeypatch.setattr(enrollment, "randbelow", lambda _: 123456)
+
+    directory = "/api/v1/platform/organizations"
+    assert client.get(directory).status_code == 401
+    provision(client)
+    tokens = login(client).json()
+    authorized = {"Authorization": f"Bearer {tokens['access_token']}"}
+    record = {"name": "Fixture Organization", "slug": "fixture-organization"}
+    created = client.post(directory, json=record, headers=authorized)
+    assert created.status_code == 201, created.text
+    organization = created.json()
+    org_path = f"{directory}/{organization['id']}"
+    invitations = f"{org_path}/owner-invitations"
+    assert organization["status"] == "PENDING"
+    assert client.post(directory, json=record, headers=authorized).status_code == 409
+    assert (
+        client.post(
+            directory, json={**record, "slug": "admin"}, headers=authorized
+        ).status_code
+        == 422
+    )
+    other = client.post(
+        directory,
+        json={"name": "Other", "slug": "other-organization"},
+        headers=authorized,
+    ).json()
+    first = client.get(directory, params={"limit": 1}, headers=authorized).json()
+    assert first["nextCursor"] == other["id"]
+    second = client.get(
+        directory,
+        params={"limit": 1, "cursor": first["nextCursor"]},
+        headers=authorized,
+    ).json()
+    assert [item["id"] for item in second["items"]] == [organization["id"]]
+
+    stale = client.patch(
+        org_path,
+        json={"name": "Updated"},
+        headers={**authorized, "If-Match": '"2000-01-01T00:00:00.000Z"'},
+    )
+    assert stale.status_code == 412
+    updated = client.patch(
+        org_path,
+        json={"name": "Updated"},
+        headers={**authorized, "If-Match": f'"{organization["updatedAt"]}"'},
+    )
+    assert updated.status_code == 200, updated.text
+    precondition = {"expectedUpdatedAt": updated.json()["updatedAt"]}
+    assert (
+        client.post(
+            f"{org_path}/activation", json=precondition, headers=authorized
+        ).json()["detail"]["code"]
+        == "ORGANIZATION_OWNER_ONBOARDING_REQUIRED"
+    )
+
+    invitee = {"displayName": "Fixture Owner", "email": "owner@example.com"}
+    client.app.state.settings = settings.model_copy(
+        update={"owner_invitation_email_enabled": False}
+    )
+    invited = client.post(invitations, json=invitee, headers=authorized)
+    assert invited.status_code == 201, invited.text
+    invitation = invited.json()
+    assert invitation["deliveryStatus"] is None
+    invitation_path = f"{invitations}/{invitation['id']}"
+    assert (
+        client.post(
+            f"{invitation_path}/delivery", json={}, headers=authorized
+        ).status_code
+        == 503
+    )
+    client.app.state.settings = settings
+    assert client.post(invitations, json=invitee, headers=authorized).status_code == 409
+    wrong_scope = (
+        f"{directory}/{other['id']}/owner-invitations/{invitation['id']}/revocation"
+    )
+    assert client.post(wrong_scope, json={}, headers=authorized).status_code == 404
+
+    assert client.post(
+        f"{invitation_path}/delivery", json={}, headers=authorized
+    ).json() == {"status": "QUEUED"}
+    assert client.post(
+        f"{invitation_path}/delivery", json={}, headers=authorized
+    ).json() == {"status": "QUEUED"}
+    assert client.portal.call(
+        delivery.process_next, client.app.state.database, settings
+    )
+    assert not client.portal.call(
+        delivery.process_next, client.app.state.database, settings
+    )
+    assert len(sent) == 1 and sent[0][0] == invitee["email"]
+    link = next(line for line in sent[0][2].splitlines() if line.startswith("http"))
+    token = parse_qs(urlsplit(link).fragment)["token"][0]
+    preview_path = "/api/v1/owner-invitations/preview"
+    preview = client.post(preview_path, json={"token": token})
+    assert preview.json() == {"organizationName": "Updated", "valid": True}
+    assert preview.headers["cache-control"] == "no-store"
+    enrollment_path = "/api/v1/owner-enrollment"
+    opened = client.post(
+        f"{enrollment_path}/challenges", json={"invitationToken": token}
+    )
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["nextStep"] == "register"
+    step = {"challengeToken": opened.json()["challengeToken"]}
+    assert client.post(f"{enrollment_path}/email-otp", json=step).status_code == 401
+    credentials = client.post(
+        f"{enrollment_path}/credentials",
+        json={**step, "password": "test only owner password"},
+    )
+    assert credentials.status_code == 200, credentials.text
+    assert client.post(f"{enrollment_path}/email-otp", json=step).status_code == 401
+    accept = {"challengeToken": credentials.json()["challengeToken"]}
+    assert client.post(f"{enrollment_path}/email-otp", json=accept).status_code == 200
+    assert len(sent) == 2 and "123456" in sent[1][2]
+    assert (
+        client.post(
+            f"{enrollment_path}/acceptances", json={**accept, "code": "000000"}
+        ).status_code
+        == 401
+    )
+    accepted = client.post(
+        f"{enrollment_path}/acceptances", json={**accept, "code": "123456"}
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["organizationId"] == organization["id"]
+    assert client.post(preview_path, json={"token": token}).status_code == 401
+    assert (
+        client.post(
+            f"{enrollment_path}/acceptances", json={**accept, "code": "123456"}
+        ).status_code
+        == 401
+    )
+    completed = client.get(invitations, headers=authorized).json()["items"][0]
+    assert completed["status"] == "ACCEPTED"
+    assert "tokenHash" not in completed
+    result = client.post(
+        f"{org_path}/activation", json=precondition, headers=authorized
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["status"] == "ACTIVE"
+
+    revoke = client.post(
+        invitations, json={**invitee, "email": "other@example.com"}, headers=authorized
+    ).json()
+    revoked = client.post(
+        f"{invitations}/{revoke['id']}/revocation", json={}, headers=authorized
+    )
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["status"] == "REVOKED"
+
+    async def evidence():
+        async with client.app.state.database.sessions() as db:
+            memberships = list(await db.scalars(select(OwnerMembership)))
+            events = list(await db.scalars(select(OrganizationAudit.action)))
+            return memberships, events
+
+    memberships, events = client.portal.call(evidence)
+    assert (
+        len(memberships) == 1
+        and str(memberships[0].organization_id) == organization["id"]
+    )
+    assert {
+        "invitation.accepted",
+        "organization.lifecycle",
+        "invitation.revoked",
+    } <= set(events)

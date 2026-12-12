@@ -14,6 +14,12 @@ from app.db.models import target_metadata
 from app.db.session import Database
 from app.modules.auth.router import router as platform_auth_router
 from app.modules.auth.service import PlatformAuth
+from app.modules.organizations.enrollment import router as owner_enrollment_router
+from app.modules.organizations.invitations import (
+    public as owner_invitation_preview_router,
+)
+from app.modules.organizations.invitations import router as owner_invitations_router
+from app.modules.organizations.router import router as organizations_router
 
 API_NAME = "Sautiva API"
 API_VERSION = "0.1.0"
@@ -126,6 +132,11 @@ def create_app(settings: Settings) -> FastAPI:
         openapi_url="/openapi.json" if settings.expose_api_docs else None,
         lifespan=lifespan,
     )
+    app.state.settings = settings
+    app.include_router(organizations_router)
+    app.include_router(owner_invitations_router)
+    app.include_router(owner_invitation_preview_router)
+    app.include_router(owner_enrollment_router)
     app.include_router(router)
     app.include_router(platform_auth_router)
     return app
