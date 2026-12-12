@@ -1,4 +1,7 @@
 .navigation {
+  --active-tab-surface: var(--ui-surface);
+  --active-tab-text: var(--ui-primary);
+  --active-tab-border: var(--brand-200);
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -16,7 +19,13 @@
   animation: rise 450ms var(--motion-ease) both;
 }
 
-/* One shared white pill that slides to the active tab. */
+.navigation[data-active-tone="primary"] {
+  --active-tab-surface: var(--ui-primary);
+  --active-tab-text: var(--ui-on-primary);
+  --active-tab-border: var(--ui-primary);
+}
+
+/* One shared pill that slides to the active tab. */
 .pill {
   position: absolute;
   inset-block-start: 0;
@@ -24,9 +33,9 @@
   z-index: -1;
   inline-size: var(--pill-w, 0);
   block-size: var(--pill-h, 0);
-  border: 1px solid var(--brand-200);
+  border: 1px solid var(--active-tab-border);
   border-radius: var(--radius-pill);
-  background: var(--ui-surface);
+  background: var(--active-tab-surface);
   box-shadow:
     var(--shadow-panel),
     0 6px 14px -8px rgb(62 15 141 / 28%);
@@ -83,9 +92,9 @@
 
 /* Works without JS: the active tab paints its own pill. */
 .tab[aria-selected="true"] {
-  border-color: var(--brand-200);
-  background: var(--ui-surface);
-  color: var(--ui-primary);
+  border-color: var(--active-tab-border);
+  background: var(--active-tab-surface);
+  color: var(--active-tab-text);
   font-weight: var(--weight-semibold);
   box-shadow: var(--shadow-panel);
 }
@@ -163,5 +172,6 @@
   .navigation[data-placed] .tab[aria-selected="true"] {
     border-color: Highlight;
     background: Canvas;
+    color: CanvasText;
   }
 }
