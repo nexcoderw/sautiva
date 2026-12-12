@@ -52,16 +52,18 @@ async def bounded_request(request: Request) -> Request:
 
 
 class AuthRoute(APIRoute):
+    resource = "authentication"
+
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original = super().get_route_handler()
 
         async def sanitized(request: Request) -> Response:
             try:
-                if request.method == "POST":
+                if request.method in {"POST", "PATCH"}:
                     request = await bounded_request(request)
                 response = await original(request)
             except RequestValidationError as exc:
-                detail = "Invalid authentication request."
+                detail = f"Invalid {self.resource} request."
                 if any(
                     error["type"] == "password_confirmation_mismatch"
                     for error in exc.errors()
@@ -85,13 +87,14 @@ class AuthRoute(APIRoute):
             except (SQLAlchemyError, PostgresError, InterfaceError, OSError) as exc:
                 driver = getattr(exc, "orig", exc)
                 logger.warning(
-                    "Platform auth database failure operation=%s error=%s sqlstate=%s",
+                    "Platform database failure resource=%s operation=%s error=%s sqlstate=%s",
+                    self.resource,
                     self.name,
                     type(driver).__name__,
                     getattr(driver, "sqlstate", None),
                 )
                 raise HTTPException(
-                    503, "Platform authentication unavailable.", headers=_NO_STORE
+                    503, f"Platform {self.resource} unavailable.", headers=_NO_STORE
                 ) from None
             response.headers.update(_NO_STORE)
             return response
