@@ -1,0 +1,79 @@
+.page {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 1.5rem;
+  background: #f7f6f8;
+  color: #25232a;
+  font-family: system-ui, sans-serif;
+}
+
+.card {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 29rem);
+  padding: clamp(1.5rem, 6vw, 3rem);
+  border: 1px solid #dfdde3;
+  border-radius: 1.25rem;
+  background: #fff;
+  box-shadow: 0 1rem 2.75rem #37353e17;
+}
+
+.card h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  line-height: 1.15;
+}
+
+.card p {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.form {
+  display: grid;
+  gap: 1rem;
+}
+
+.form label {
+  display: grid;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.form input,
+.card button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #aaa7b1;
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.form input {
+  width: 100%;
+  background: #fff;
+  color: inherit;
+}
+
+.card button {
+  background: #37353e;
+  color: #fff;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.card button:disabled {
+  cursor: wait;
+  opacity: 0.67;
+}
+
+.card button.secondary {
+  background: #fff;
+  color: #37353e;
+}
+
+.error {
+  color: #941f37;
+}
