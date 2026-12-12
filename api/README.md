@@ -129,3 +129,41 @@ A rotated token revokes the previous access session. Two simultaneous requests t
 ### Future admin transport
 
 The API accepts Bearer access tokens and refresh tokens in JSON over a server-to-server connection. It sets no auth cookies and grants no cross-origin browser access. The future Next.js admin boundary should store API credentials server-side and expose only an opaque, host-scoped `HttpOnly` session cookie with `Secure` over HTTPS, an appropriate `SameSite` policy, and exact-origin checks and CSRF protection for browser writes. Neither API token belongs in browser storage. Give the organization portal separate sessions and membership authorization. Different localhost ports do not isolate cookies, so local integration needs distinct hostnames or equivalent server-side isolation.
+
+## Organizations and owner invitations
+
+The admin organization directory lists and registers organizations. New
+organizations start pending. Invite an owner from the organization’s **Owner
+invitations** tab, then queue delivery from the invitation card. The recipient
+opens the email link, supplies a password, and verifies a separate six-digit
+mailbox code. Acceptance records the owner membership and audit event together.
+A platform superadmin can then activate the organization.
+
+The API exposes the admin routes under `/api/v1/platform/organizations` and owner
+enrollment under `/api/v1/owner-enrollment`. OpenAPI and interactive docs remain
+development-only. Apply the organization onboarding migration before deploying
+the new API. For local development, run this from `api/`.
+
+```sh
+uv run --env-file .env.local alembic -x environment=development upgrade head
+```
+
+To enable delivery, configure `OWNER_INVITATION_EMAIL_ENABLED=true`,
+`OWNER_INVITATION_ENCRYPTION_KEY` with a dedicated Fernet key,
+`OWNER_INVITATION_RESEND_KEY` with a Resend API key, and
+`OWNER_INVITATION_SENDER` with a verified sender. Set
+`OWNER_INVITATION_PORTAL_ORIGIN` to the organization workspace origin and
+set the same value in `SAUTIVA_ORGANIZATION_ORIGIN` for that workspace.
+The local default for both is `http://localhost:4001`. In production, use HTTPS
+and set the organization workspace’s server-only `SAUTIVA_API_ORIGIN` to the API
+origin. Run the delivery worker as a separate process with the same API settings.
+
+```sh
+uv run --env-file .env.local python -m app.cli.deliver_owner_invitations
+```
+
+A queued invitation awaits the worker. Confirmed means the provider accepted
+the email. If delivery is uncertain, verify the provider outcome before revoking
+or creating a replacement invitation. Public link preview is separately opt-in
+through `OWNER_INVITATION_PREVIEW_ENABLED`. Owner acceptance requires email
+delivery and does not use the preview endpoint.
