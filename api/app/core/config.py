@@ -139,6 +139,11 @@ class Settings(BaseSettings):
             )
         return self
 
+    @field_validator("owner_invitation_encryption_key", "owner_invitation_resend_key")
+    @classmethod
+    def normalize_invitation_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        return value or None
+
     @model_validator(mode="after")
     def validate_invitation_settings(self) -> Self:
         key = self.owner_invitation_encryption_key
