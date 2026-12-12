@@ -15,14 +15,11 @@ async function SecuritySettings() {
   if (!access.profile) return access.blocked;
   return (
     <div className={styles.workspace}>
-      <header className={styles.hero}>
-        <span className={styles.heroIcon}>
-          <Icon name="security" size={26} />
+      <header className={styles.header}>
+        <span className={styles.headerIcon} aria-hidden="true">
+          <Icon name="security" size={22} />
         </span>
-        <div className={styles.heroCopy}>
-          <h1>Security &amp; MFA</h1>
-          <p>Manage your password, authenticator app, and active sessions.</p>
-        </div>
+        <h1>Security &amp; MFA</h1>
       </header>
 
       <SecurityTabs
