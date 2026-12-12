@@ -19,6 +19,7 @@ export function SegmentedTabList<Key extends string>({
   active,
   onSelect,
   autoFocus = false,
+  activeTone = "surface",
 }: {
   id: string;
   label: string;
@@ -26,6 +27,7 @@ export function SegmentedTabList<Key extends string>({
   active: Key;
   onSelect: (key: Key) => void;
   autoFocus?: boolean;
+  activeTone?: "surface" | "primary";
 }) {
   const navigationRef = useRef<HTMLDivElement>(null);
 
@@ -95,6 +97,7 @@ export function SegmentedTabList<Key extends string>({
     <div
       ref={navigationRef}
       className={styles.navigation}
+      data-active-tone={activeTone}
       role="tablist"
       aria-label={label}
     >

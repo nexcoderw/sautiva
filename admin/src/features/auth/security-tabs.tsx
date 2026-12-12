@@ -27,6 +27,7 @@ export function SecurityTabs({
         tabs={tabs}
         active={active}
         onSelect={setActive}
+        activeTone="primary"
       />
       {tabs.map(({ key }) => (
         <div
