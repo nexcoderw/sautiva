@@ -1,0 +1,34 @@
+.form {
+  display: grid;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+.help {
+  color: var(--ui-muted);
+  font-size: var(--text-small);
+  line-height: 1.7;
+}
+.fields {
+  display: grid;
+  gap: var(--space-5);
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--ui-divider);
+}
+@media (max-width: 36rem) {
+  .actions > * {
+    flex: 1 1 100%;
+  }
+}
+.error {
+  padding: var(--space-3);
+  border: 1px solid currentColor;
+  border-radius: var(--ui-radius);
+  color: var(--ui-danger);
+  overflow-wrap: anywhere;
+}
