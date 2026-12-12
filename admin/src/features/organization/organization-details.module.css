@@ -1,0 +1,77 @@
+.details {
+  display: grid;
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+
+/* ---------- Title ---------- */
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.titleIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 50%;
+  background: var(--ui-accent);
+  color: var(--ui-primary);
+  box-shadow: inset 0 0 0 1px var(--brand-200);
+}
+
+.titleIcon > svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.title > span:last-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel {
+  min-inline-size: 0;
+  border-radius: var(--ui-radius);
+  animation: rise 500ms var(--motion-ease) 90ms both;
+}
+
+.panel:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 3px;
+}
+
+.edit {
+  justify-self: end;
+}
+
+/* ---------- Motion ---------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .titleIcon {
+    box-shadow: none;
+    border: 1px solid CanvasText;
+    background: transparent;
+    color: CanvasText;
+  }
+}
