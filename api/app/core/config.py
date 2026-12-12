@@ -1,5 +1,6 @@
 from ipaddress import ip_address
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -65,6 +66,12 @@ class Settings(BaseSettings):
     auth_login_window_seconds: Annotated[int, Field(ge=30, le=3600)] = 300
     auth_login_ip_limit: Annotated[int, Field(ge=1, le=200)] = 20
     auth_login_email_limit: Annotated[int, Field(ge=1, le=50)] = 5
+    owner_invitation_email_enabled: bool = False
+    owner_invitation_preview_enabled: bool = False
+    owner_invitation_encryption_key: SecretStr | None = None
+    owner_invitation_portal_origin: str = "http://localhost:4001"
+    owner_invitation_sender: str = ""
+    owner_invitation_resend_key: SecretStr | None = None
     database_url: SecretStr | None = None
     database_direct_url: SecretStr | None = None
     database_env: Literal["development", "production", "test"] | None = None
@@ -130,6 +137,44 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Use separate keys for AUTH_MFA_ENCRYPTION_KEY and JWT_SECRET."
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_invitation_settings(self) -> Self:
+        key = self.owner_invitation_encryption_key
+        if key is not None:
+            try:
+                Fernet(key.get_secret_value())
+            except ValueError:
+                raise ValueError(
+                    "OWNER_INVITATION_ENCRYPTION_KEY must be a Fernet key."
+                ) from None
+            if key == self.auth_mfa_encryption_key or key == self.jwt_secret:
+                raise ValueError("Use a separate key for owner invitations.")
+        if self.owner_invitation_email_enabled and (
+            key is None
+            or not self.owner_invitation_sender
+            or not self.owner_invitation_resend_key
+        ):
+            raise ValueError(
+                "Owner invitation email requires an encryption key, sender and Resend key."
+            )
+        portal = urlsplit(self.owner_invitation_portal_origin)
+        if (
+            portal.scheme not in {"http", "https"}
+            or not portal.hostname
+            or portal.username
+            or portal.password
+            or portal.path not in {"", "/"}
+            or portal.query
+            or portal.fragment
+            or (
+                self.environment == "production"
+                and self.owner_invitation_email_enabled
+                and portal.scheme != "https"
+            )
+        ):
+            raise ValueError("Configure an absolute owner invitation portal origin.")
         return self
 
     @model_validator(mode="after")
