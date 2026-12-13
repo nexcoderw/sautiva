@@ -38,6 +38,7 @@ from app.modules.organizations.service import (
     fail,
     mutation_time,
 )
+from app.modules.organizations.tenant import PortalTenant
 from app.modules.users.models import User, UserStatus
 
 router = APIRouter(
@@ -121,6 +122,7 @@ async def active_enrollment(
     db: AsyncSession,
     challenge_hash: str,
     now: datetime,
+    tenant: str | None = None,
 ) -> tuple[OwnerEnrollment, OwnerInvitation, Organization]:
     # Lock in organization, invitation, challenge order so administrative changes serialize.
     result = (
@@ -152,6 +154,7 @@ async def active_enrollment(
     )
     if (
         organization is None
+        or (tenant is not None and organization.slug != tenant)
         or organization.status not in INVITATION_ELIGIBLE
         or invitation is None
         or invitation.status != InvitationStatus.SENT
@@ -172,6 +175,7 @@ async def start_enrollment(
     db: DatabaseSession,
     settings: InvitationSettings,
     request: Request,
+    tenant: PortalTenant = None,
 ) -> Started:
     """Exchange a sent invitation link for a short-lived, enrollment-only challenge."""
     enrollment_enabled(settings)
@@ -179,7 +183,7 @@ async def start_enrollment(
     await check_rate(db, settings, request, "start", 10, digest_value)
     now = datetime.now(UTC)
     async with db.begin():
-        invitation = await db.scalar(
+        query = (
             select(OwnerInvitation)
             .join(Organization)
             .where(
@@ -188,8 +192,10 @@ async def start_enrollment(
                 OwnerInvitation.expires_at > now,
                 Organization.status.in_(INVITATION_ELIGIBLE),
             )
-            .with_for_update(of=OwnerInvitation)
         )
+        if tenant is not None:
+            query = query.where(Organization.slug == tenant)
+        invitation = await db.scalar(query.with_for_update(of=OwnerInvitation))
         if invitation is None or invitation.expires_at is None:
             raise invalid_enrollment()
         organization = await db.get(Organization, invitation.organization_id)
@@ -238,6 +244,7 @@ async def verify_enrollment_credentials(
     db: DatabaseSession,
     settings: InvitationSettings,
     request: Request,
+    tenant: PortalTenant = None,
 ) -> VerifiedCredentials:
     """Verify the existing account or stage a new password before requesting email verification."""
     enrollment_enabled(settings)
@@ -245,7 +252,7 @@ async def verify_enrollment_credentials(
     await check_rate(db, settings, request, "credentials", 5, challenge_hash)
     async with db.begin():
         challenge, invitation, _ = await active_enrollment(
-            db, challenge_hash, datetime.now(UTC)
+            db, challenge_hash, datetime.now(UTC), tenant
         )
         if challenge.credential_digest or challenge.proposed_password_hash:
             raise invalid_enrollment()
@@ -270,7 +277,9 @@ async def verify_enrollment_credentials(
             raise invalid_enrollment()
     rotated = token_urlsafe(32)
     async with db.begin():
-        challenge, _, _ = await active_enrollment(db, challenge_hash, datetime.now(UTC))
+        challenge, _, _ = await active_enrollment(
+            db, challenge_hash, datetime.now(UTC), tenant
+        )
         challenge.challenge_hash = token_hash(rotated)
         challenge.credential_digest = token_hash(known_hash) if known_hash else None
         challenge.proposed_password_hash = proposed
@@ -285,6 +294,7 @@ async def send_code(
     db: DatabaseSession,
     settings: InvitationSettings,
     request: Request,
+    tenant: PortalTenant = None,
 ) -> CodeSent:
     """Send a short-lived code exclusively to the recipient on the invitation."""
     enrollment_enabled(settings)
@@ -294,7 +304,7 @@ async def send_code(
     code = f"{randbelow(1_000_000):06d}"
     async with db.begin():
         challenge, invitation, organization = await active_enrollment(
-            db, digest_value, now
+            db, digest_value, now, tenant
         )
         organization_name = organization.name
         if not (challenge.credential_digest or challenge.proposed_password_hash):
@@ -335,7 +345,9 @@ async def send_code(
     if outcome != Outcome.CONFIRMED:
         raise fail(503, "OWNER_EMAIL_CODE_UNAVAILABLE")
     async with db.begin():
-        challenge, _, _ = await active_enrollment(db, digest_value, datetime.now(UTC))
+        challenge, _, _ = await active_enrollment(
+            db, digest_value, datetime.now(UTC), tenant
+        )
         if challenge.otp_hash != code_hash:
             raise invalid_enrollment()
         challenge.otp_sent_at = datetime.now(UTC)
@@ -348,6 +360,7 @@ async def accept_enrollment(
     db: DatabaseSession,
     settings: InvitationSettings,
     request: Request,
+    tenant: PortalTenant = None,
 ) -> Accepted:
     """Consume the email proof and atomically bind the authenticated owner to the organization."""
     enrollment_enabled(settings)
@@ -357,7 +370,7 @@ async def accept_enrollment(
     supplied = otp_digest(settings, digest_value, body.code)
     async with db.begin():
         challenge, invitation, organization = await active_enrollment(
-            db, digest_value, now
+            db, digest_value, now, tenant
         )
         valid = (
             challenge.attempts < 5
