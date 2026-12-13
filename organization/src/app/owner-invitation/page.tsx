@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AuthScreen } from "@/features/auth/auth-screen";
 import { OwnerEnrollment } from "@/features/organization/owner-enrollment";
 
 export const metadata: Metadata = {
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function OwnerInvitationPage() {
-  return <OwnerEnrollment />;
+  return (
+    <AuthScreen>
+      <OwnerEnrollment />
+    </AuthScreen>
+  );
 }

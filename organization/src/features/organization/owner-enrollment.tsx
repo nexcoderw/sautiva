@@ -1,128 +1,223 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
-import { acceptOwnerEnrollment, sendOwnerCode, startOwnerEnrollment, verifyOwnerCredentials } from "./enrollment-actions";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { PasswordInput } from "@/features/auth/password-input";
+import { Button } from "@/shared/ui/button";
+import { Form } from "@/shared/ui/form";
+import { Icon } from "@/shared/ui/icon";
+import { Input } from "@/shared/ui/input";
+import { OtpInput } from "@/shared/ui/otp-input";
+import {
+  acceptOwnerEnrollment,
+  sendOwnerCode,
+  startOwnerEnrollment,
+  verifyOwnerCredentials,
+} from "./enrollment-actions";
 import styles from "./owner-enrollment.module.css";
 
-interface Enrollment {
-  challengeToken: string;
-  organizationName: string;
-  invitedDisplayName: string;
-  nextStep: "register" | "sign_in";
-}
+type Enrollment =
+  | { step: "invitation" }
+  | {
+      step: "credentials" | "send" | "code";
+      challengeToken: string;
+      organizationName: string;
+      invitedDisplayName: string;
+      nextStep: "register" | "sign_in";
+    }
+  | { step: "accepted"; organizationName: string; organizationSlug: string };
 
 export function OwnerEnrollment() {
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
-  const [credentialsVerified, setCredentialsVerified] = useState(false);
-  const [codeSent, setCodeSent] = useState(false);
-  const [accepted, setAccepted] = useState("");
-  const [error, setError] = useState("");
-  const [pending, run] = useTransition();
+  const [state, setState] = useState<Enrollment>({ step: "invitation" });
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const router = useRouter();
+  const step = state.step;
 
-  function openInvitation() {
-    setError("");
-    run(async () => {
-      const hash = new URLSearchParams(window.location.hash.slice(1));
-      const result = await startOwnerEnrollment({ invitationToken: hash.get("token") });
-      if ("error" in result) setError(result.error);
-      else {
+  useEffect(() => {
+    if (step !== "invitation") heading.current?.focus();
+  }, [step]);
+
+  async function submit(data: FormData) {
+    setError(undefined);
+    switch (state.step) {
+      case "invitation": {
+        const hash = new URLSearchParams(window.location.hash.slice(1));
+        const result = await startOwnerEnrollment({
+          invitationToken: hash.get("token"),
+        });
+        if ("error" in result) return setError(result.error);
         window.history.replaceState(null, "", window.location.pathname);
-        setEnrollment(result.data);
+        setState({ ...result.data, step: "credentials" });
+        break;
       }
-    });
-  }
-
-  function verifyCredentials(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!enrollment) return;
-    const values = new FormData(event.currentTarget);
-    if (enrollment.nextStep === "register" && values.get("password") !== values.get("confirmation")) {
-      setError("Passwords must match.");
-      return;
+      case "credentials": {
+        const password = data.get("password");
+        if (
+          state.nextStep === "register" &&
+          password !== data.get("confirmation")
+        )
+          return setError("The passwords don’t match.");
+        const result = await verifyOwnerCredentials({
+          challengeToken: state.challengeToken,
+          password,
+        });
+        if ("error" in result) return setError(result.error);
+        const next = { ...state, challengeToken: result.data.challengeToken };
+        const sent = await sendOwnerCode({
+          challengeToken: next.challengeToken,
+        });
+        if ("error" in sent) {
+          setState({ ...next, step: "send" });
+          return setError(sent.error);
+        }
+        setState({ ...next, step: "code" });
+        break;
+      }
+      case "send": {
+        const result = await sendOwnerCode({
+          challengeToken: state.challengeToken,
+        });
+        if ("error" in result) return setError(result.error);
+        setCode("");
+        setState({ ...state, step: "code" });
+        break;
+      }
+      case "code": {
+        const result = await acceptOwnerEnrollment({
+          challengeToken: state.challengeToken,
+          code,
+        });
+        if ("error" in result) {
+          setCode("");
+          return setError(result.error);
+        }
+        setCode("");
+        setState({ ...result.data, step: "accepted" });
+        break;
+      }
     }
-    setError("");
-    run(async () => {
-      const result = await verifyOwnerCredentials({
-        challengeToken: enrollment.challengeToken,
-        password: values.get("password"),
-      });
-      if ("error" in result) setError(result.error);
-      else {
-        setEnrollment({ ...enrollment, challengeToken: result.data.challengeToken });
-        setCredentialsVerified(true);
-      }
-    });
   }
 
-  function emailCode() {
-    if (!enrollment) return;
-    setError("");
-    run(async () => {
-      const result = await sendOwnerCode({ challengeToken: enrollment.challengeToken });
-      if ("error" in result) setError(result.error);
-      else setCodeSent(true);
-    });
-  }
-
-  function acceptInvitation(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!enrollment) return;
-    const values = new FormData(event.currentTarget);
-    setError("");
-    run(async () => {
-      const result = await acceptOwnerEnrollment({
-        challengeToken: enrollment.challengeToken,
-        code: values.get("code"),
-      });
-      if ("error" in result) setError(result.error);
-      else {
-        setEnrollment(null);
-        setAccepted(result.data.organizationName);
-      }
-    });
-  }
+  const title = {
+    invitation: "Organization owner invitation",
+    credentials: "Set up organization access",
+    send: "Verify your email",
+    code: "Enter your email code",
+    accepted: "Invitation accepted",
+  }[step];
 
   return (
-    <main className={styles.page}>
-      <section className={styles.card} aria-labelledby="invitation-title">
-        <h1 id="invitation-title">{accepted ? "Invitation accepted" : "Organization owner invitation"}</h1>
-        {accepted ? (
-          <p>You’re now a verified owner of {accepted}. Your platform administrator can activate the organization.</p>
-        ) : enrollment ? (
-          <>
-            <p>{enrollment.invitedDisplayName}, verify your email to become an owner of {enrollment.organizationName}.</p>
-            {!credentialsVerified ? (
-              <form className={styles.form} onSubmit={verifyCredentials}>
-                <label>
-                  {enrollment.nextStep === "register" ? "Create password" : "Current password"}
-                  <input required name="password" type="password" maxLength={128} minLength={enrollment.nextStep === "register" ? 8 : 1} autoComplete={enrollment.nextStep === "register" ? "new-password" : "current-password"} />
-                </label>
-                {enrollment.nextStep === "register" && (
-                  <label>
-                    Confirm password
-                    <input required name="confirmation" type="password" minLength={8} maxLength={128} autoComplete="new-password" />
-                  </label>
-                )}
-                <button type="submit" disabled={pending}>Continue</button>
-              </form>
-            ) : codeSent ? (
-              <form className={styles.form} onSubmit={acceptInvitation}>
-                <label>
-                  Email verification code
-                  <input required name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" />
-                </label>
-                <button type="submit" disabled={pending}>Accept invitation</button>
-                <button className={styles.secondary} type="button" disabled={pending} onClick={emailCode}>Request another email code</button>
-              </form>
-            ) : (
-              <button type="button" disabled={pending} onClick={emailCode}>Email me a verification code</button>
-            )}
-          </>
+    <section className={styles.login}>
+      <header className={styles.header}>
+        <h1 ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
+        {state.step === "accepted" ? (
+          <p>Sign in once {state.organizationName} is active.</p>
+        ) : state.step === "code" ? (
+          <p>
+            Enter the six-digit code we sent to your email. It expires within
+            five minutes.
+          </p>
+        ) : state.step === "invitation" ? (
+          <p>Continue to set up access to your organization.</p>
         ) : (
-          <button type="button" disabled={pending} onClick={openInvitation}>Continue with invitation</button>
+          <p>Complete setup for {state.organizationName}.</p>
         )}
-        {error && <p className={styles.error} role="alert">{error}</p>}
-      </section>
-    </main>
+      </header>
+      {error && (
+        <p role="alert" className={styles.problem}>
+          {error}
+        </p>
+      )}
+      {state.step === "accepted" ? (
+        <Button
+          onClick={() =>
+            router.replace(
+              `/login?organization=${encodeURIComponent(state.organizationSlug)}`,
+            )
+          }
+        >
+          Go to sign-in
+        </Button>
+      ) : (
+        <Form key={step} onSubmitAction={submit} className={styles.form}>
+          {state.step === "credentials" && (
+            <>
+              <Input
+                id="invited-name"
+                label="Invited name"
+                value={state.invitedDisplayName}
+                readOnly
+              />
+              <PasswordInput
+                id="invited-password"
+                name="password"
+                label={
+                  state.nextStep === "register"
+                    ? "Create password"
+                    : "Current password"
+                }
+                autoComplete={
+                  state.nextStep === "register"
+                    ? "new-password"
+                    : "current-password"
+                }
+                minLength={state.nextStep === "register" ? 8 : 1}
+                maxLength={128}
+                required
+              />
+              {state.nextStep === "register" && (
+                <PasswordInput
+                  id="invited-confirmation"
+                  name="confirmation"
+                  label="Confirm password"
+                  minLength={8}
+                  autoComplete="new-password"
+                  maxLength={128}
+                  required
+                />
+              )}
+            </>
+          )}
+          {state.step === "code" && (
+            <OtpInput
+              id="invitation-code"
+              label="Email code"
+              name="code"
+              value={code}
+              onValueChange={setCode}
+              autoSubmit={false}
+              required
+            />
+          )}
+          <Button
+            type="submit"
+            disabled={state.step === "code" && code.length !== 6}
+            icon={
+              state.step === "credentials" || state.step === "send" ? (
+                <Icon name="email" />
+              ) : undefined
+            }
+          >
+            {state.step === "invitation"
+              ? "Continue with invitation"
+              : state.step === "code"
+                ? "Accept invitation"
+                : "Send email code"}
+          </Button>
+          {state.step === "code" && (
+            <Button
+              variant="secondary"
+              onClick={() => setState({ ...state, step: "send" })}
+            >
+              Request a new code
+            </Button>
+          )}
+        </Form>
+      )}
+    </section>
   );
 }

@@ -7,6 +7,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
 from app.db.session import Database
+from app.modules.organizations.auth.models import (
+    OwnerLoginChallenge,
+    OwnerPortalSession,
+)
 from app.modules.organizations.delivery import process_next
 from app.modules.organizations.models import OwnerEnrollment
 
@@ -26,7 +30,7 @@ async def run() -> None:
         while True:
             try:
                 if clock.time() >= next_cleanup:
-                    await prune_expired_enrollments(database)
+                    await prune_expired_owner_records(database)
                     next_cleanup = clock.time() + 60
                 if await process_next(database, settings):
                     continue
@@ -37,16 +41,17 @@ async def run() -> None:
         await database.engine.dispose()
 
 
-async def prune_expired_enrollments(database: Database) -> None:
+async def prune_expired_owner_records(database: Database) -> None:
     async with database.sessions.begin() as db:
-        expired = (
-            select(OwnerEnrollment.id)
-            .where(OwnerEnrollment.expires_at <= datetime.now(UTC))
-            .order_by(OwnerEnrollment.expires_at)
-            .limit(100)
-            .with_for_update(skip_locked=True)
-        )
-        await db.execute(delete(OwnerEnrollment).where(OwnerEnrollment.id.in_(expired)))
+        for model in (OwnerEnrollment, OwnerLoginChallenge, OwnerPortalSession):
+            expired = (
+                select(model.id)
+                .where(model.expires_at <= datetime.now(UTC))
+                .order_by(model.expires_at)
+                .limit(100)
+                .with_for_update(skip_locked=True)
+            )
+            await db.execute(delete(model).where(model.id.in_(expired)))
 
 
 if __name__ == "__main__":
