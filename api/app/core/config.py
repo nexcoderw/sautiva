@@ -1,4 +1,5 @@
 from ipaddress import ip_address
+from re import fullmatch
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
@@ -180,6 +181,24 @@ class Settings(BaseSettings):
             )
         ):
             raise ValueError("Configure an absolute owner invitation portal origin.")
+        if self.owner_invitation_email_enabled:
+            host = portal.hostname or ""
+            local_host = host == "localhost" or host.endswith(".localhost")
+            dns_host = len(host) <= 189 and fullmatch(
+                r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}", host
+            )
+            if not (dns_host or local_host) or (
+                self.environment == "production"
+                and (local_host or portal.port is not None)
+            ):
+                raise ValueError(
+                    "Configure the base DNS origin for organization subdomains."
+                )
+            # Evaluate the port now so a malformed origin fails before queue processing.
+            if portal.port == 0:
+                raise ValueError(
+                    "The organization portal port must be greater than zero."
+                )
         return self
 
     @model_validator(mode="after")
