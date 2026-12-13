@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from hashlib import sha256
+from re import fullmatch
+from time import monotonic
 from urllib.parse import quote
 from uuid import UUID
 
@@ -30,6 +32,15 @@ class Outcome(StrEnum):
 
 
 @dataclass(frozen=True)
+class EmailReceipt:
+    outcome: Outcome
+    elapsed_ms: int
+    http_status: int | None = None
+    provider_id: UUID | None = None
+    provider_error: str | None = None
+
+
+@dataclass(frozen=True)
 class Delivery:
     id: UUID
     recipient: str
@@ -45,9 +56,26 @@ async def send_email(
     message: str,
     key: str,
 ) -> Outcome:
+    return (
+        await send_email_receipt(settings, recipient, subject, message, key)
+    ).outcome
+
+
+async def send_email_receipt(
+    settings: Settings,
+    recipient: str,
+    subject: str,
+    message: str,
+    key: str,
+) -> EmailReceipt:
+    started = monotonic()
+
+    def elapsed() -> int:
+        return round((monotonic() - started) * 1000)
+
     secret = settings.owner_invitation_resend_key
     if secret is None or not settings.owner_invitation_email_enabled:
-        return Outcome.FAILED
+        return EmailReceipt(Outcome.FAILED, elapsed(), provider_error="email_disabled")
     try:
         async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
             response = await client.post(
@@ -64,18 +92,37 @@ async def send_email(
                 },
             )
     except httpx.HTTPError:
-        return Outcome.UNCERTAIN
+        return EmailReceipt(
+            Outcome.UNCERTAIN, elapsed(), provider_error="transport_error"
+        )
 
-    if response.status_code in {400, 401, 403, 404, 422, 429}:
-        return Outcome.FAILED
-    if response.is_success:
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    status = response.status_code
+    if status in {400, 401, 403, 404, 422, 429}:
+        error = body.get("name") if isinstance(body, dict) else None
+        safe_error = (
+            error
+            if isinstance(error, str) and fullmatch(r"[a-z0-9_]{1,64}", error)
+            else None
+        )
+        return EmailReceipt(
+            Outcome.FAILED, elapsed(), status, provider_error=safe_error
+        )
+    if (
+        response.is_success
+        and isinstance(body, dict)
+        and isinstance(body.get("id"), str)
+    ):
         try:
-            body = response.json()
+            identifier = UUID(body["id"])
         except ValueError:
-            return Outcome.UNCERTAIN
-        if isinstance(body, dict) and isinstance(body.get("id"), str) and body["id"]:
-            return Outcome.CONFIRMED
-    return Outcome.UNCERTAIN
+            pass
+        else:
+            return EmailReceipt(Outcome.CONFIRMED, elapsed(), status, identifier)
+    return EmailReceipt(Outcome.UNCERTAIN, elapsed(), status)
 
 
 async def claim(database: Database) -> tuple[bool, Delivery | None]:
