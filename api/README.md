@@ -167,3 +167,22 @@ the email. If delivery is uncertain, verify the provider outcome before revoking
 or creating a replacement invitation. Public link preview is separately opt-in
 through `OWNER_INVITATION_PREVIEW_ENABLED`. Owner acceptance requires email
 delivery and does not use the preview endpoint.
+
+## Organization owner sign-in
+
+Apply revision `20261213_01` before deploying the owner portal. The revision adds
+two tables and indexes for owner challenges and sessions. Rolling back to
+`20261212_01` drops those tables and invalidates owner sessions and sign-in
+codes. Organization records, membership, and invitations are retained. Roll the
+application back before downgrading.
+
+The owner portal uses the configured Resend sender and
+`OWNER_INVITATION_EMAIL_ENABLED` to send sign-in codes after password validation.
+The API exposes password verification, email-code verification, session and
+logout routes under `/api/v1/owner/auth`. A session belongs to one verified
+membership in an active organization. Its identity, password version,
+membership, expiration and organization status are checked on every protected
+API request. OTPs expire after five minutes, are single-use, and allow five
+incorrect entries per challenge. Codes and session tokens are stored as digests.
+In development, verify actual delivery with a test inbox before enabling the
+owner portal for users.
