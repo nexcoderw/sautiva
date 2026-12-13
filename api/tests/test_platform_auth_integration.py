@@ -841,6 +841,7 @@ def test_organization_registration_owner_delivery_and_activation(client, monkeyp
     )
     assert len(sent) == 1 and sent[0][0] == invitee["email"]
     link = next(line for line in sent[0][2].splitlines() if line.startswith("http"))
+    assert urlsplit(link).netloc == "fixture-organization.localhost:4001"
     token = parse_qs(urlsplit(link).fragment)["token"][0]
     preview_path = "/api/v1/owner-invitations/preview"
     preview = client.post(preview_path, json={"token": token})
@@ -980,6 +981,9 @@ def test_owner_session_requires_live_scoped_membership_and_single_use_email_code
     organization_id, other_id, user_id = client.portal.call(seed)
     auth = "/api/v1/owner/auth"
     data = {"email": owner_email, "password": owner_password}
+    tenant = {"X-Sautiva-Organization": "fixture-workspace"}
+    other_tenant = {"X-Sautiva-Organization": "other-workspace"}
+    assert client.get("/api/v1/owner/portal/fixture-workspace").status_code == 404
     assert client.get(f"{auth}/session").status_code == 401
     assert (
         client.post(
@@ -1004,7 +1008,14 @@ def test_owner_session_requires_live_scoped_membership_and_single_use_email_code
             )
 
     client.portal.call(activate)
-    first = client.post(f"{auth}/login", json=data)
+    assert client.get("/api/v1/owner/portal/fixture-workspace").json() == {
+        "name": "Fixture Workspace",
+        "slug": "fixture-workspace",
+    }
+    assert (
+        client.post(f"{auth}/login", json=data, headers=other_tenant).status_code == 401
+    )
+    first = client.post(f"{auth}/login", json=data, headers=tenant)
     assert first.status_code == 200, first.text
     assert first.json()["status"] == "email_otp_required"
     assert first.headers["cache-control"] == "no-store"
@@ -1014,11 +1025,22 @@ def test_owner_session_requires_live_scoped_membership_and_single_use_email_code
     assert (
         client.post(verification, json={**proof, "code": "000000"}).status_code == 401
     )
-    authenticated = client.post(verification, json=proof)
+    assert (
+        client.post(verification, json=proof, headers=other_tenant).status_code == 401
+    )
+    authenticated = client.post(verification, json=proof, headers=tenant)
     assert authenticated.status_code == 200, authenticated.text
     assert client.post(verification, json=proof).status_code == 401
     headers = {"Authorization": f"Bearer {authenticated.json()['token']}"}
-    session = client.get(f"{auth}/session", headers=headers).json()
+    assert (
+        client.get(f"{auth}/session", headers={**headers, **other_tenant}).status_code
+        == 401
+    )
+    assert (
+        client.post(f"{auth}/logout", headers={**headers, **other_tenant}).status_code
+        == 204
+    )
+    session = client.get(f"{auth}/session", headers={**headers, **tenant}).json()
     assert session["assurance"] == "password_email_otp"
     assert [item["organizationId"] for item in session["organizations"]] == [
         str(organization_id)
@@ -1044,12 +1066,7 @@ def test_owner_session_requires_live_scoped_membership_and_single_use_email_code
             db.add(OwnerMembership(organization_id=other_id, user_id=user_id))
 
     client.portal.call(second_membership)
-    selection = client.post(f"{auth}/login", json=data)
-    assert selection.status_code == 409
-    assert selection.json()["detail"]["code"] == "OWNER_ORGANIZATION_REQUIRED"
-    selected = client.post(
-        f"{auth}/login", json={**data, "organizationSlug": "fixture-workspace"}
-    )
+    selected = client.post(f"{auth}/login", json=data, headers=tenant)
     assert selected.status_code == 200, selected.text
     issued = client.post(
         verification, json={**proof, "token": selected.json()["token"]}
@@ -1068,6 +1085,7 @@ def test_owner_session_requires_live_scoped_membership_and_single_use_email_code
             )
 
     client.portal.call(suspend)
+    assert client.get("/api/v1/owner/portal/fixture-workspace").status_code == 404
     assert client.get(f"{auth}/session", headers=headers).status_code == 401
     assert (
         client.get(
