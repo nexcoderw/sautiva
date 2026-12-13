@@ -130,25 +130,28 @@ async def send_email_receipt(
     return EmailReceipt(Outcome.UNCERTAIN, elapsed(), status)
 
 
-async def claim(database: Database) -> tuple[bool, Delivery | None]:
+async def claim(
+    database: Database, invitation_id: UUID | None = None
+) -> tuple[bool, Delivery | None]:
     async with database.sessions.begin() as db:
         current = datetime.now(UTC)
-        row = (
-            await db.execute(
-                select(OwnerInvitation, Organization)
-                .join(Organization, Organization.id == OwnerInvitation.organization_id)
-                .where(
-                    (OwnerInvitation.delivery_status == DeliveryStatus.QUEUED)
-                    | (
-                        (OwnerInvitation.delivery_status == DeliveryStatus.PROCESSING)
-                        & (OwnerInvitation.delivery_updated_at <= current - LEASE)
-                    )
+        query = (
+            select(OwnerInvitation, Organization)
+            .join(Organization, Organization.id == OwnerInvitation.organization_id)
+            .where(
+                (OwnerInvitation.delivery_status == DeliveryStatus.QUEUED)
+                | (
+                    (OwnerInvitation.delivery_status == DeliveryStatus.PROCESSING)
+                    & (OwnerInvitation.delivery_updated_at <= current - LEASE)
                 )
-                .order_by(OwnerInvitation.delivery_updated_at, OwnerInvitation.id)
-                .limit(1)
-                .with_for_update(of=OwnerInvitation, skip_locked=True)
             )
-        ).one_or_none()
+            .order_by(OwnerInvitation.delivery_updated_at, OwnerInvitation.id)
+            .limit(1)
+            .with_for_update(of=OwnerInvitation, skip_locked=True)
+        )
+        if invitation_id is not None:
+            query = query.where(OwnerInvitation.id == invitation_id)
+        row = (await db.execute(query)).one_or_none()
         if row is None:
             return False, None
         invitation, organization = row
@@ -202,11 +205,13 @@ def finish_delivery(
     )
 
 
-async def process_next(database: Database, settings: Settings) -> bool:
+async def process_next(
+    database: Database, settings: Settings, *, invitation_id: UUID | None = None
+) -> bool:
     key = settings.owner_invitation_encryption_key
     if not settings.owner_invitation_email_enabled or key is None:
         return False
-    processed, delivery = await claim(database)
+    processed, delivery = await claim(database, invitation_id)
     if delivery is None:
         return processed
     try:
