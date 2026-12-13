@@ -907,3 +907,158 @@ def test_organization_registration_owner_delivery_and_activation(client, monkeyp
         "organization.lifecycle",
         "invitation.revoked",
     } <= set(events)
+
+
+def test_owner_session_requires_live_scoped_membership_and_single_use_email_code(
+    client, monkeypatch
+):
+    from app.core.security import hash_password
+    from app.modules.organizations.auth import login as owner_login
+    from app.modules.organizations.delivery import Outcome
+    from app.modules.organizations.models import (
+        Organization,
+        OrganizationStatus,
+        OwnerMembership,
+    )
+
+    owner_email = "workspace-owner@example.com"
+    owner_password = "fixture organization password"
+    sent = []
+
+    async def deliver(_settings, recipient, subject, message, _key):
+        sent.append((recipient, subject, message))
+        return Outcome.CONFIRMED
+
+    monkeypatch.setattr(owner_login, "send_email", deliver)
+    monkeypatch.setattr(owner_login, "randbelow", lambda _: 123456)
+    service = owner_login.OwnerLogin(client.app.state.settings)
+    client.portal.call(service.initialize)
+    client.app.state.owner_login = service
+
+    async def seed():
+        now = datetime.now(UTC)
+        password = hash_password(owner_password)
+        async with client.app.state.database.sessions.begin() as db:
+            organization = Organization(
+                name="Fixture Workspace",
+                slug="fixture-workspace",
+                status=OrganizationStatus.PENDING,
+            )
+            other = Organization(
+                name="Other Workspace",
+                slug="other-workspace",
+                status=OrganizationStatus.ACTIVE,
+                activated_at=now,
+            )
+            user = User(
+                email=owner_email,
+                first_name="Fixture",
+                last_name="Owner",
+                password_hash=password,
+                password_changed_at=now,
+                email_verified_at=now,
+                status=UserStatus.ACTIVE,
+            )
+            db.add_all((organization, other, user))
+            await db.flush()
+            db.add(OwnerMembership(organization_id=organization.id, user_id=user.id))
+        return organization.id, other.id, user.id
+
+    organization_id, other_id, user_id = client.portal.call(seed)
+    auth = "/api/v1/owner/auth"
+    data = {"email": owner_email, "password": owner_password}
+    assert client.get(f"{auth}/session").status_code == 401
+    assert (
+        client.post(
+            f"{auth}/login", json={**data, "password": "incorrect value"}
+        ).status_code
+        == 401
+    )
+    pending = client.post(f"{auth}/login", json=data)
+    assert pending.status_code == 409
+    assert pending.json()["detail"]["code"] == "OWNER_ORGANIZATION_PENDING"
+    assert not sent
+
+    async def activate():
+        async with client.app.state.database.sessions.begin() as db:
+            await db.execute(
+                update(Organization)
+                .where(Organization.id == organization_id)
+                .values(
+                    status=OrganizationStatus.ACTIVE,
+                    activated_at=datetime.now(UTC),
+                )
+            )
+
+    client.portal.call(activate)
+    first = client.post(f"{auth}/login", json=data)
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "email_otp_required"
+    assert first.headers["cache-control"] == "no-store"
+    assert len(sent) == 1 and sent[0][0] == owner_email and "123456" in sent[0][2]
+    proof = {"token": first.json()["token"], "code": "123456"}
+    verification = f"{auth}/email-otp/verify"
+    assert (
+        client.post(verification, json={**proof, "code": "000000"}).status_code == 401
+    )
+    authenticated = client.post(verification, json=proof)
+    assert authenticated.status_code == 200, authenticated.text
+    assert client.post(verification, json=proof).status_code == 401
+    headers = {"Authorization": f"Bearer {authenticated.json()['token']}"}
+    session = client.get(f"{auth}/session", headers=headers).json()
+    assert session["assurance"] == "password_email_otp"
+    assert [item["organizationId"] for item in session["organizations"]] == [
+        str(organization_id)
+    ]
+    assert (
+        client.get(
+            f"/api/v1/owner/organizations/{other_id}/dashboard", headers=headers
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            f"/api/v1/owner/organizations/{organization_id}/dashboard", headers=headers
+        ).status_code
+        == 200
+    )
+    assert client.get(f"{PREFIX}/me", headers=headers).status_code == 401
+    assert client.post(f"{auth}/logout", headers=headers).status_code == 204
+    assert client.get(f"{auth}/session", headers=headers).status_code == 401
+
+    async def second_membership():
+        async with client.app.state.database.sessions.begin() as db:
+            db.add(OwnerMembership(organization_id=other_id, user_id=user_id))
+
+    client.portal.call(second_membership)
+    selection = client.post(f"{auth}/login", json=data)
+    assert selection.status_code == 409
+    assert selection.json()["detail"]["code"] == "OWNER_ORGANIZATION_REQUIRED"
+    selected = client.post(
+        f"{auth}/login", json={**data, "organizationSlug": "fixture-workspace"}
+    )
+    assert selected.status_code == 200, selected.text
+    issued = client.post(
+        verification, json={**proof, "token": selected.json()["token"]}
+    )
+    assert issued.status_code == 200, issued.text
+    headers = {"Authorization": f"Bearer {issued.json()['token']}"}
+
+    async def suspend():
+        async with client.app.state.database.sessions.begin() as db:
+            await db.execute(
+                update(Organization)
+                .where(Organization.id == organization_id)
+                .values(
+                    status=OrganizationStatus.SUSPENDED,
+                )
+            )
+
+    client.portal.call(suspend)
+    assert client.get(f"{auth}/session", headers=headers).status_code == 401
+    assert (
+        client.get(
+            f"/api/v1/owner/organizations/{organization_id}/dashboard", headers=headers
+        ).status_code
+        == 401
+    )
