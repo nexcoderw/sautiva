@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { PasswordInput } from "@/features/auth/password-input";
 import { Button } from "@/shared/ui/button";
 import { Form } from "@/shared/ui/form";
@@ -25,14 +24,13 @@ type Enrollment =
       invitedDisplayName: string;
       nextStep: "register" | "sign_in";
     }
-  | { step: "accepted"; organizationName: string; organizationSlug: string };
+  | { step: "accepted"; organizationName: string; signInUrl: string };
 
 export function OwnerEnrollment() {
   const [state, setState] = useState<Enrollment>({ step: "invitation" });
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
-  const router = useRouter();
   const step = state.step;
 
   useEffect(() => {
@@ -133,13 +131,7 @@ export function OwnerEnrollment() {
         </p>
       )}
       {state.step === "accepted" ? (
-        <Button
-          onClick={() =>
-            router.replace(
-              `/login?organization=${encodeURIComponent(state.organizationSlug)}`,
-            )
-          }
-        >
+        <Button onClick={() => window.location.assign(state.signInUrl)}>
           Go to sign-in
         </Button>
       ) : (
