@@ -736,7 +736,9 @@ def test_organization_registration_owner_delivery_and_activation(client, monkeyp
     client.app.state.settings = settings
     sent = []
 
-    async def capture_email(_settings, recipient, subject, message, _key):
+    async def capture_email(_settings, recipient, subject, message, _key, *, html=None):
+        if "code" in subject:
+            assert html and "Verify your email address" in html
         sent.append((recipient, subject, message))
         return delivery.Outcome.CONFIRMED
 
@@ -929,7 +931,8 @@ def test_owner_session_requires_live_scoped_membership_and_single_use_email_code
     owner_password = "fixture organization password"
     sent = []
 
-    async def deliver(_settings, recipient, subject, message, _key):
+    async def deliver(_settings, recipient, subject, message, _key, *, html=None):
+        assert html and "Verify your sign-in" in html
         sent.append((recipient, subject, message))
         return Outcome.CONFIRMED
 
