@@ -14,6 +14,7 @@ import httpx
 
 from app.core.config import Settings
 from app.modules.organizations.delivery import Outcome, send_email_receipt
+from app.modules.organizations.otp_email import render_otp_email
 from app.modules.users.validation import normalize_email
 
 AUDIT_PATH = Path(__file__).resolve().parents[2] / ".local-audit" / "resend.log"
@@ -110,12 +111,14 @@ async def run(recipient: str) -> int:
     record(operation, "otp.test.requested")
     started = monotonic()
     code = f"{randbelow(1_000_000):06d}"
+    template = render_otp_email(code, "test")
     receipt = await send_email_receipt(
         settings,
         recipient,
-        "Sautiva verification email test",
-        f"Your Sautiva test code is {code}. This development test code cannot be used to sign in. No action is required.",
+        template.subject,
+        template.text,
         f"otp-smoke/{operation}",
+        html=template.html,
     )
     record(
         operation,
