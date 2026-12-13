@@ -186,3 +186,23 @@ API request. OTPs expire after five minutes, are single-use, and allow five
 incorrect entries per challenge. Codes and session tokens are stored as digests.
 In development, verify actual delivery with a test inbox before enabling the
 owner portal for users.
+
+### Verify Resend from development
+
+Run a single delivery test from `api/` to a mailbox you have permission to use.
+
+```sh
+uv run --env-file .env.local python -m app.cli.test_resend_otp --recipient you@example.com
+```
+
+The test sends a six-digit sample code that cannot authenticate anyone. It
+records the request, the provider response time, the message ID, and any
+observed delivery status in `.local-audit/resend.log`. The log excludes the
+recipient address, code, and API key. A successful provider response confirms
+acceptance. Confirm delivery with Resend’s email timeline when the configured
+key cannot retrieve delivery status.
+
+The organization audit table records sign-in and enrollment email requests,
+provider outcomes, and rejected codes for identifiable organizations.
+Successful sign-in and enrollment are recorded as session creation and
+invitation acceptance.
