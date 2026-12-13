@@ -300,6 +300,13 @@ async def send_code(
         expires = min(challenge.expires_at, now + timedelta(minutes=5))
         code_hash = otp_digest(settings, digest_value, code)
         email = invitation.email
+        organization_id, invitation_id = invitation.organization_id, invitation.id
+        audit(
+            db,
+            organization_id,
+            "owner.enroll.email.requested",
+            invitation_id=invitation_id,
+        )
         challenge.otp_hash = code_hash
         challenge.otp_expires_at = expires
         challenge.otp_sent_at = None
@@ -311,6 +318,14 @@ async def send_code(
         f"Your Sautiva owner enrollment code is {code}. It expires in five minutes.",
         otp_delivery_key(digest_value, code),
     )
+    async with db.begin():
+        audit(
+            db,
+            organization_id,
+            "owner.enroll.email.result",
+            invitation_id=invitation_id,
+            resulting=outcome,
+        )
     if outcome != Outcome.CONFIRMED:
         raise fail(503, "OWNER_EMAIL_CODE_UNAVAILABLE")
     async with db.begin():
@@ -350,6 +365,12 @@ async def accept_enrollment(
             challenge.attempts += 1
         if valid:
             return await finish_acceptance(db, challenge, invitation, organization, now)
+        audit(
+            db,
+            organization.id,
+            "owner.enroll.code.rejected",
+            invitation_id=invitation.id,
+        )
     raise invalid_enrollment()
 
 
