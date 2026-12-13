@@ -14,6 +14,8 @@ from app.db.models import target_metadata
 from app.db.session import Database
 from app.modules.auth.router import router as platform_auth_router
 from app.modules.auth.service import PlatformAuth
+from app.modules.organizations.auth.login import OwnerLogin
+from app.modules.organizations.auth.router import router as owner_auth_router
 from app.modules.organizations.enrollment import router as owner_enrollment_router
 from app.modules.organizations.invitations import (
     public as owner_invitation_preview_router,
@@ -120,6 +122,16 @@ def create_app(settings: Settings) -> FastAPI:
             if auth is not None:
                 await auth.initialize()
             app.state.platform_auth = auth
+            owner_login = (
+                OwnerLogin(settings)
+                if settings.owner_invitation_email_enabled
+                and settings.jwt_secret
+                and database
+                else None
+            )
+            if owner_login is not None:
+                await owner_login.initialize()
+            app.state.owner_login = owner_login
             yield
         finally:
             if database is not None:
@@ -137,6 +149,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(owner_invitations_router)
     app.include_router(owner_invitation_preview_router)
     app.include_router(owner_enrollment_router)
+    app.include_router(owner_auth_router)
     app.include_router(router)
     app.include_router(platform_auth_router)
     return app
