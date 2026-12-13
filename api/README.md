@@ -156,7 +156,11 @@ To enable delivery, configure `OWNER_INVITATION_EMAIL_ENABLED=true`,
 set the same value in `SAUTIVA_ORGANIZATION_ORIGIN` for that workspace.
 The local default for both is `http://localhost:4001`. In production, use HTTPS
 and set the organization workspace’s server-only `SAUTIVA_API_ORIGIN` to the API
-origin. Run the delivery worker as a separate process with the same API settings.
+origin. In development, `npm run dev` starts the invitation worker automatically
+when email is enabled. If the dev stack is already running, you can start just
+the worker from the repository root with `npm run dev:invitation-worker`.
+In deployed environments, run the worker as a separate process with the same
+settings as the API.
 
 ```sh
 uv run --env-file .env.local python -m app.cli.deliver_owner_invitations
