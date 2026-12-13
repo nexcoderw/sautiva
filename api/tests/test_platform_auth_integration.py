@@ -904,6 +904,9 @@ def test_organization_registration_owner_delivery_and_activation(client, monkeyp
     )
     assert {
         "invitation.accepted",
+        "owner.enroll.email.requested",
+        "owner.enroll.email.result",
+        "owner.enroll.code.rejected",
         "organization.lifecycle",
         "invitation.revoked",
     } <= set(events)
@@ -917,6 +920,7 @@ def test_owner_session_requires_live_scoped_membership_and_single_use_email_code
     from app.modules.organizations.delivery import Outcome
     from app.modules.organizations.models import (
         Organization,
+        OrganizationAudit,
         OrganizationStatus,
         OwnerMembership,
     )
@@ -1062,3 +1066,25 @@ def test_owner_session_requires_live_scoped_membership_and_single_use_email_code
         ).status_code
         == 401
     )
+
+    async def read_audit():
+        async with client.app.state.database.sessions() as db:
+            return set(
+                (
+                    await db.execute(
+                        select(
+                            OrganizationAudit.action, OrganizationAudit.resulting_status
+                        ).where(
+                            OrganizationAudit.organization_id == organization_id,
+                            OrganizationAudit.actor_id == user_id,
+                        )
+                    )
+                ).all()
+            )
+
+    assert {
+        ("owner.login.email.requested", None),
+        ("owner.login.email.result", "CONFIRMED"),
+        ("owner.login.code.rejected", None),
+        ("owner.session.created", None),
+    } <= client.portal.call(read_audit)
