@@ -55,9 +55,11 @@ async def send_email(
     subject: str,
     message: str,
     key: str,
+    *,
+    html: str | None = None,
 ) -> Outcome:
     return (
-        await send_email_receipt(settings, recipient, subject, message, key)
+        await send_email_receipt(settings, recipient, subject, message, key, html=html)
     ).outcome
 
 
@@ -67,6 +69,8 @@ async def send_email_receipt(
     subject: str,
     message: str,
     key: str,
+    *,
+    html: str | None = None,
 ) -> EmailReceipt:
     started = monotonic()
 
@@ -89,6 +93,7 @@ async def send_email_receipt(
                     "to": [recipient],
                     "subject": subject,
                     "text": message,
+                    **({"html": html} if html is not None else {}),
                 },
             )
     except httpx.HTTPError:
