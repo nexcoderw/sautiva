@@ -17,9 +17,8 @@ const challenge = z.object({
 });
 const authenticated = z.object({ status: z.literal("authenticated") });
 
-export function LoginForm({ initialSlug }: { initialSlug?: string }) {
+export function LoginForm({ organization }: { organization: string }) {
   const [step, setStep] = useState<"credentials" | "code">("credentials");
-  const [showSlug, setShowSlug] = useState(Boolean(initialSlug));
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -38,20 +37,15 @@ export function LoginForm({ initialSlug }: { initialSlug?: string }) {
         return;
       }
 
-      const slug = String(data.get("organizationSlug") ?? "")
-        .trim()
-        .toLowerCase();
       await authRequest("login", challenge, {
         email: String(data.get("email") ?? ""),
         password: String(data.get("password") ?? ""),
-        ...(slug && { organizationSlug: slug }),
       });
       setCode("");
       setStep("code");
     } catch (cause) {
       setCode("");
       if (cause instanceof OwnerRequestError) {
-        if (cause.code === "OWNER_ORGANIZATION_REQUIRED") setShowSlug(true);
         setError(cause.message);
       } else {
         setError("We couldn't complete this step. Try again.");
@@ -68,7 +62,7 @@ export function LoginForm({ initialSlug }: { initialSlug?: string }) {
         <p>
           {verifying
             ? "Enter the six-digit code we sent to your email. It expires within five minutes."
-            : "Use your organization email and password."}
+            : `Use your organization email and password for ${organization}.`}
         </p>
       </header>
       {error && (
@@ -108,18 +102,6 @@ export function LoginForm({ initialSlug }: { initialSlug?: string }) {
               maxLength={128}
               required
             />
-            {showSlug && (
-              <Input
-                id="owner-organization"
-                name="organizationSlug"
-                label="Organization subdomain"
-                defaultValue={initialSlug}
-                placeholder="your-organization"
-                autoCapitalize="none"
-                maxLength={63}
-                required
-              />
-            )}
           </>
         )}
         <Button
