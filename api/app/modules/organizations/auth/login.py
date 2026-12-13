@@ -27,6 +27,7 @@ from app.modules.organizations.models import (
     OrganizationStatus,
     OwnerMembership,
 )
+from app.modules.organizations.otp_email import render_otp_email
 from app.modules.organizations.public_access import check_rate
 from app.modules.organizations.service import audit, fail
 from app.modules.users.models import User
@@ -128,15 +129,32 @@ class OwnerLogin:
             )
             organization_name = organization.name
             recipient = candidate.email
+            organization_id, actor_id = organization.id, candidate.id
+            audit(
+                db,
+                organization_id,
+                "owner.login.email.requested",
+                owner_actor_id=actor_id,
+            )
 
+        email = render_otp_email(code, "sign_in", organization=organization_name)
         outcome = await send_email(
             self.settings,
             recipient,
-            "Your Sautiva sign-in code",
-            f"Your Sautiva sign-in code for {organization_name} is {code}. It expires in five minutes.",
+            email.subject,
+            email.text,
             f"owner-sign-in/{challenge_hash}",
+            html=email.html,
         )
+        proof = None
         async with db.begin():
+            audit(
+                db,
+                organization_id,
+                "owner.login.email.result",
+                owner_actor_id=actor_id,
+                resulting=outcome,
+            )
             if outcome == Outcome.CONFIRMED:
                 proof = await db.scalar(
                     select(OwnerLoginChallenge)
@@ -146,9 +164,8 @@ class OwnerLogin:
                     )
                     .with_for_update()
                 )
-                if proof is None:
-                    raise fail(409, "OWNER_EMAIL_CODE_REPLACED")
-                proof.sent_at = datetime.now(UTC)
+                if proof is not None:
+                    proof.sent_at = datetime.now(UTC)
             elif outcome == Outcome.FAILED:
                 await db.execute(
                     delete(OwnerLoginChallenge).where(
@@ -157,6 +174,8 @@ class OwnerLogin:
                 )
         if outcome != Outcome.CONFIRMED:
             raise fail(503, "OWNER_EMAIL_CODE_UNAVAILABLE")
+        if proof is None:
+            raise fail(409, "OWNER_EMAIL_CODE_REPLACED")
         return LoginChallenge(token=token, expires_at=expiration)
 
     async def verify(
@@ -206,6 +225,12 @@ class OwnerLogin:
                 challenge.code_hash, self.code_hash(challenge_hash, body.code)
             ):
                 challenge.attempts += 1
+                audit(
+                    db,
+                    organization.id,
+                    "owner.login.code.rejected",
+                    owner_actor_id=user.id,
+                )
             else:
                 raw = token_urlsafe(32)
                 session = OwnerPortalSession(

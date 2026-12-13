@@ -28,6 +28,7 @@ from app.modules.organizations.models import (
     OwnerInvitation,
     OwnerMembership,
 )
+from app.modules.organizations.otp_email import render_otp_email
 from app.modules.organizations.public_access import check_rate
 from app.modules.organizations.router import OrganizationRoute
 from app.modules.organizations.schemas import RequestBody, ResponseBody, WireDate
@@ -292,7 +293,10 @@ async def send_code(
     now = datetime.now(UTC)
     code = f"{randbelow(1_000_000):06d}"
     async with db.begin():
-        challenge, invitation, _ = await active_enrollment(db, digest_value, now)
+        challenge, invitation, organization = await active_enrollment(
+            db, digest_value, now
+        )
+        organization_name = organization.name
         if not (challenge.credential_digest or challenge.proposed_password_hash):
             raise invalid_enrollment()
         if challenge.otp_expires_at and challenge.otp_expires_at > now:
@@ -300,17 +304,34 @@ async def send_code(
         expires = min(challenge.expires_at, now + timedelta(minutes=5))
         code_hash = otp_digest(settings, digest_value, code)
         email = invitation.email
+        organization_id, invitation_id = invitation.organization_id, invitation.id
+        audit(
+            db,
+            organization_id,
+            "owner.enroll.email.requested",
+            invitation_id=invitation_id,
+        )
         challenge.otp_hash = code_hash
         challenge.otp_expires_at = expires
         challenge.otp_sent_at = None
         challenge.attempts = 0
+    template = render_otp_email(code, "enrollment", organization=organization_name)
     outcome = await send_email(
         settings,
         email,
-        "Your Sautiva verification code",
-        f"Your Sautiva owner enrollment code is {code}. It expires in five minutes.",
+        template.subject,
+        template.text,
         otp_delivery_key(digest_value, code),
+        html=template.html,
     )
+    async with db.begin():
+        audit(
+            db,
+            organization_id,
+            "owner.enroll.email.result",
+            invitation_id=invitation_id,
+            resulting=outcome,
+        )
     if outcome != Outcome.CONFIRMED:
         raise fail(503, "OWNER_EMAIL_CODE_UNAVAILABLE")
     async with db.begin():
@@ -350,6 +371,12 @@ async def accept_enrollment(
             challenge.attempts += 1
         if valid:
             return await finish_acceptance(db, challenge, invitation, organization, now)
+        audit(
+            db,
+            organization.id,
+            "owner.enroll.code.rejected",
+            invitation_id=invitation.id,
+        )
     raise invalid_enrollment()
 
 
