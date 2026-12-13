@@ -3,7 +3,11 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 import { ownerSlug } from "@/features/auth/contracts";
-import { portalAllows, requestApi } from "@/features/auth/http.server";
+import { requestApi } from "@/features/auth/http.server";
+import {
+  portalFromHeaders,
+  tenantLoginUrl,
+} from "@/features/auth/portal.server";
 
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 const displayText = z.string().min(1).max(160);
@@ -50,12 +54,14 @@ async function call<T>(
   responseSchema: z.ZodType<T>,
 ): Promise<{ data: T } | { error: string }> {
   try {
-    if (!portalAllows(await headers(), true))
+    const portal = portalFromHeaders(await headers(), true);
+    if (!portal)
       return {
         error: "Open your invitation on the Sautiva organization portal.",
       };
     const response = await requestApi(`/api/v1/owner-enrollment/${action}`, {
       body: json,
+      tenant: portal.slug ?? undefined,
     });
     if (response.status < 200 || response.status >= 300)
       return { error: problem(response.status) };
@@ -86,5 +92,12 @@ export async function sendOwnerCode(value: unknown) {
 export async function acceptOwnerEnrollment(value: unknown) {
   const input = accept.safeParse(value);
   if (!input.success) return { error: problem(400) };
-  return call("acceptances", input.data, accepted);
+  const result = await call("acceptances", input.data, accepted);
+  if ("error" in result) return result;
+  return {
+    data: {
+      ...result.data,
+      signInUrl: tenantLoginUrl(result.data.organizationSlug),
+    },
+  };
 }

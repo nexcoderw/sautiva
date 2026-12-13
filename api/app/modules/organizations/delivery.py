@@ -20,6 +20,7 @@ from app.modules.organizations.models import (
     OwnerInvitation,
 )
 from app.modules.organizations.service import INVITATION_ELIGIBLE, audit, mutation_time
+from app.modules.organizations.tenant import organization_origin
 
 LEASE = timedelta(minutes=2)
 TOKEN_TTL = timedelta(days=7)
@@ -45,6 +46,7 @@ class Delivery:
     id: UUID
     recipient: str
     organization_name: str
+    organization_slug: str
     envelope: bytes
     claimed_at: datetime
 
@@ -130,25 +132,28 @@ async def send_email_receipt(
     return EmailReceipt(Outcome.UNCERTAIN, elapsed(), status)
 
 
-async def claim(database: Database) -> tuple[bool, Delivery | None]:
+async def claim(
+    database: Database, invitation_id: UUID | None = None
+) -> tuple[bool, Delivery | None]:
     async with database.sessions.begin() as db:
         current = datetime.now(UTC)
-        row = (
-            await db.execute(
-                select(OwnerInvitation, Organization)
-                .join(Organization, Organization.id == OwnerInvitation.organization_id)
-                .where(
-                    (OwnerInvitation.delivery_status == DeliveryStatus.QUEUED)
-                    | (
-                        (OwnerInvitation.delivery_status == DeliveryStatus.PROCESSING)
-                        & (OwnerInvitation.delivery_updated_at <= current - LEASE)
-                    )
+        query = (
+            select(OwnerInvitation, Organization)
+            .join(Organization, Organization.id == OwnerInvitation.organization_id)
+            .where(
+                (OwnerInvitation.delivery_status == DeliveryStatus.QUEUED)
+                | (
+                    (OwnerInvitation.delivery_status == DeliveryStatus.PROCESSING)
+                    & (OwnerInvitation.delivery_updated_at <= current - LEASE)
                 )
-                .order_by(OwnerInvitation.delivery_updated_at, OwnerInvitation.id)
-                .limit(1)
-                .with_for_update(of=OwnerInvitation, skip_locked=True)
             )
-        ).one_or_none()
+            .order_by(OwnerInvitation.delivery_updated_at, OwnerInvitation.id)
+            .limit(1)
+            .with_for_update(of=OwnerInvitation, skip_locked=True)
+        )
+        if invitation_id is not None:
+            query = query.where(OwnerInvitation.id == invitation_id)
+        row = (await db.execute(query)).one_or_none()
         if row is None:
             return False, None
         invitation, organization = row
@@ -172,6 +177,7 @@ async def claim(database: Database) -> tuple[bool, Delivery | None]:
             invitation.id,
             invitation.email,
             organization.name,
+            organization.slug,
             invitation.token_envelope,
             invitation.delivery_updated_at,
         )
@@ -202,11 +208,13 @@ def finish_delivery(
     )
 
 
-async def process_next(database: Database, settings: Settings) -> bool:
+async def process_next(
+    database: Database, settings: Settings, *, invitation_id: UUID | None = None
+) -> bool:
     key = settings.owner_invitation_encryption_key
     if not settings.owner_invitation_email_enabled or key is None:
         return False
-    processed, delivery = await claim(database)
+    processed, delivery = await claim(database, invitation_id)
     if delivery is None:
         return processed
     try:
@@ -217,7 +225,7 @@ async def process_next(database: Database, settings: Settings) -> bool:
         outcome = Outcome.FAILED
     else:
         link = (
-            f"{settings.owner_invitation_portal_origin.rstrip('/')}/owner-invitation"
+            f"{organization_origin(settings, delivery.organization_slug)}/owner-invitation"
             f"#token={quote(token, safe='')}"
         )
         outcome = await send_email(

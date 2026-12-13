@@ -5,13 +5,12 @@ export const ownerSlug = z
   .string()
   .min(3)
   .max(63)
-  .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u);
+  .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\s\S])/u);
 
 export const loginInput = z
   .object({
     email: z.string().trim().email().max(254),
     password: z.string().min(1).max(128),
-    organizationSlug: ownerSlug.optional(),
   })
   .strict();
 export const verifyInput = z

@@ -52,7 +52,11 @@ def organization_access(
 
 
 async def current_session(
-    db: AsyncSession, token: str, organization_id: UUID | None = None
+    db: AsyncSession,
+    token: str,
+    organization_id: UUID | None = None,
+    *,
+    organization_slug: str | None = None,
 ) -> SessionView:
     query = (
         live_owner()
@@ -70,6 +74,8 @@ async def current_session(
     )
     if organization_id is not None:
         query = query.where(Organization.id == organization_id)
+    if organization_slug is not None:
+        query = query.where(Organization.slug == organization_slug)
     result = (await db.execute(query)).one_or_none()
     if result is None:
         raise fail(401, "OWNER_SESSION_INVALID")

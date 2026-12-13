@@ -12,11 +12,11 @@ import {
 import {
   challengeCookie,
   ownerCookie,
-  portalAllows,
   production,
   readJson,
   requestApi,
 } from "./http.server";
+import { portalFromHeaders } from "./portal.server";
 
 const cookie = {
   httpOnly: true,
@@ -35,11 +35,6 @@ function json(body: object, status = 200) {
 
 function problem(status: number, body?: unknown) {
   const code = problemBody.safeParse(body).data?.detail.code;
-  if (status === 409 && code === "OWNER_ORGANIZATION_REQUIRED")
-    return json(
-      { code, message: "Enter your organization subdomain to continue." },
-      status,
-    );
   if (status === 409 && code === "OWNER_ORGANIZATION_PENDING")
     return json(
       { code, message: "Your organization is waiting for activation." },
@@ -91,12 +86,18 @@ function secret(request: NextRequest, key: string) {
 export async function getAuth(request: NextRequest, operation: string) {
   if (operation !== "session") return json({ message: "Not found." }, 404);
   try {
-    if (!portalAllows(request.headers, false)) return problem(403);
+    const tenant = portalFromHeaders(request.headers)?.slug;
+    if (!tenant) return problem(403);
     const token = secret(request, ownerCookie);
     if (!token) return problem(401);
-    const reply = await requestApi("/api/v1/owner/auth/session", { token });
+    const reply = await requestApi("/api/v1/owner/auth/session", {
+      token,
+      tenant,
+    });
     if (reply.status !== 200) return problem(reply.status, reply.body);
-    return json(ownerSession.parse(reply.body));
+    const session = ownerSession.parse(reply.body);
+    if (session.organizations[0].slug !== tenant) return problem(401);
+    return json(session);
   } catch {
     return problem(503);
   }
@@ -104,13 +105,15 @@ export async function getAuth(request: NextRequest, operation: string) {
 
 export async function postAuth(request: NextRequest, operation: string) {
   try {
-    if (!portalAllows(request.headers, true)) return problem(403);
+    const tenant = portalFromHeaders(request.headers, true)?.slug;
+    if (!tenant) return problem(403);
     if (operation === "logout") {
       const token = secret(request, ownerCookie);
       if (token) {
         const reply = await requestApi("/api/v1/owner/auth/logout", {
           token,
           method: "POST",
+          tenant,
         });
         if (reply.status !== 204 && reply.status !== 401)
           return problem(reply.status, reply.body);
@@ -134,6 +137,7 @@ export async function postAuth(request: NextRequest, operation: string) {
       if (!credentials.success) return problem(422);
       const reply = await requestApi("/api/v1/owner/auth/login", {
         body: credentials.data,
+        tenant,
       });
       if (reply.status !== 200) return problem(reply.status, reply.body);
       const challenge = loginChallenge.parse(reply.body);
@@ -158,6 +162,7 @@ export async function postAuth(request: NextRequest, operation: string) {
       );
     const reply = await requestApi("/api/v1/owner/auth/email-otp/verify", {
       body: { ...proof.data, token },
+      tenant,
     });
     if (reply.status !== 200) return problem(reply.status, reply.body);
     const session = issuedSession.parse(reply.body);

@@ -8,7 +8,7 @@ export const challengeCookie = production
   ? "__Host-sautiva-owner-code"
   : "sautiva-owner-code-dev";
 
-function origin(value: string | undefined, fallback: string) {
+export function configuredOrigin(value: string | undefined, fallback: string) {
   if (!value && production)
     throw new Error("Organization origin configuration is missing.");
   const url = new URL(value || fallback);
@@ -22,19 +22,6 @@ function origin(value: string | undefined, fallback: string) {
   )
     throw new Error("Organization origin configuration is invalid.");
   return url;
-}
-
-export function portalAllows(headers: Headers, mutation: boolean) {
-  const portal = origin(
-    process.env.SAUTIVA_ORGANIZATION_ORIGIN,
-    "http://localhost:4001",
-  );
-  return (
-    headers.get("host") === portal.host &&
-    (!mutation ||
-      (headers.get("origin") === portal.origin &&
-        [null, "same-origin"].includes(headers.get("sec-fetch-site"))))
-  );
 }
 
 export async function readJson(
@@ -63,15 +50,24 @@ export async function readJson(
 
 export async function requestApi(
   path: `/api/v1/owner/${string}` | `/api/v1/owner-enrollment/${string}`,
-  options: { body?: object; token?: string; method?: "POST" } = {},
+  options: {
+    body?: object;
+    token?: string;
+    method?: "POST";
+    tenant?: string;
+  } = {},
 ) {
-  const api = origin(process.env.SAUTIVA_API_ORIGIN, "http://127.0.0.1:8000");
+  const api = configuredOrigin(
+    process.env.SAUTIVA_API_ORIGIN,
+    "http://127.0.0.1:8000",
+  );
   const reply = await fetch(new URL(path, api), {
     method: options.method ?? (options.body ? "POST" : "GET"),
     headers: {
       Accept: "application/json",
       ...(options.body && { "Content-Type": "application/json" }),
       ...(options.token && { Authorization: `Bearer ${options.token}` }),
+      ...(options.tenant && { "X-Sautiva-Organization": options.tenant }),
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
     redirect: "error",

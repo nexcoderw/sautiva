@@ -9,7 +9,6 @@ from pydantic import (
     ConfigDict,
     PlainSerializer,
     StringConstraints,
-    field_validator,
 )
 from pydantic.alias_generators import to_camel
 
@@ -94,17 +93,23 @@ class OrganizationUpdate(RequestBody):
     name: Name
 
 
-class OrganizationCreate(OrganizationUpdate):
-    slug: Annotated[str, StringConstraints(min_length=3, max_length=63)]
+def validate_organization_slug(value: str) -> str:
+    if value in RESERVED_SLUGS or not re.fullmatch(
+        r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", value
+    ):
+        raise ValueError("Enter a valid, non-reserved subdomain.")
+    return value
 
-    @field_validator("slug")
-    @classmethod
-    def slug_available(cls, value: str) -> str:
-        if value in RESERVED_SLUGS or not re.fullmatch(
-            r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", value
-        ):
-            raise ValueError("Enter a valid, non-reserved subdomain.")
-        return value
+
+OrganizationSlug = Annotated[
+    str,
+    StringConstraints(min_length=3, max_length=63),
+    AfterValidator(validate_organization_slug),
+]
+
+
+class OrganizationCreate(OrganizationUpdate):
+    slug: OrganizationSlug
 
 
 class LifecycleUpdate(RequestBody):

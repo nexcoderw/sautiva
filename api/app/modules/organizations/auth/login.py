@@ -57,7 +57,11 @@ class OwnerLogin:
         ).hex()
 
     async def start(
-        self, db: AsyncSession, request: Request, body: Login
+        self,
+        db: AsyncSession,
+        request: Request,
+        body: Login,
+        organization_slug: str | None = None,
     ) -> LoginChallenge:
         await check_rate(db, self.settings, request, "login-password", 5, body.email)
         async with db.begin():
@@ -76,8 +80,9 @@ class OwnerLogin:
                 (OrganizationStatus.PENDING, OrganizationStatus.ACTIVE)
             ),
         )
-        if body.organization_slug:
-            query = query.where(Organization.slug == body.organization_slug)
+        slug = organization_slug or body.organization_slug
+        if slug is not None:
+            query = query.where(Organization.slug == slug)
         token = token_urlsafe(32)
         challenge_hash = digest_token(token)
         code = f"{randbelow(1_000_000):06d}"
@@ -179,7 +184,11 @@ class OwnerLogin:
         return LoginChallenge(token=token, expires_at=expiration)
 
     async def verify(
-        self, db: AsyncSession, request: Request, body: Verify
+        self,
+        db: AsyncSession,
+        request: Request,
+        body: Verify,
+        organization_slug: str | None = None,
     ) -> IssuedSession:
         challenge_hash = digest_token(body.token)
         await check_rate(db, self.settings, request, "login-code", 10, challenge_hash)
@@ -216,7 +225,11 @@ class OwnerLogin:
                 raise fail(401, "OWNER_EMAIL_CODE_INVALID")
             membership, organization, user = owner
             if (
-                organization.activated_at is None
+                (
+                    organization_slug is not None
+                    and organization.slug != organization_slug
+                )
+                or organization.activated_at is None
                 or organization.activated_at > challenge.created_at
                 or user.password_changed_at != challenge.password_changed_at
             ):
