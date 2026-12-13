@@ -152,11 +152,12 @@ To enable delivery, configure `OWNER_INVITATION_EMAIL_ENABLED=true`,
 `OWNER_INVITATION_ENCRYPTION_KEY` with a dedicated Fernet key,
 `OWNER_INVITATION_RESEND_KEY` with a Resend API key, and
 `OWNER_INVITATION_SENDER` with a verified sender. Set
-`OWNER_INVITATION_PORTAL_ORIGIN` to the organization workspace origin and
-set the same value in `SAUTIVA_ORGANIZATION_ORIGIN` for that workspace.
-The local default for both is `http://localhost:4001`. In production, use HTTPS
-and set the organization workspace’s server-only `SAUTIVA_API_ORIGIN` to the API
-origin. In development, `npm run dev` starts the invitation worker automatically
+`OWNER_INVITATION_PORTAL_ORIGIN` to the base organization portal origin
+and use the same value for the frontend’s `SAUTIVA_ORGANIZATION_ORIGIN`.
+Use `http://localhost:4001` locally and `https://sautiva.rw` in production.
+The worker prefixes the organization slug to build each invitation URL.
+See the [portal setup](../organization/README.md) for wildcard ingress and TLS
+configuration. Set the frontend’s server-only `SAUTIVA_API_ORIGIN` to the API origin. In development, `npm run dev` starts the invitation worker automatically
 when email is enabled. If the dev stack is already running, you can start just
 the worker from the repository root with `npm run dev:invitation-worker`.
 In deployed environments, run the worker as a separate process with the same
