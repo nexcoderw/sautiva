@@ -12,6 +12,10 @@ from app.modules.auth.models import (
     PlatformLoginChallenge,
     PlatformTotp,
 )
+from app.modules.organizations.auth.models import (
+    OwnerLoginChallenge,
+    OwnerPortalSession,
+)
 from app.modules.organizations.models import (
     Organization,
     OrganizationAudit,
@@ -30,7 +34,9 @@ __all__ = [
     "OrganizationAudit",
     "OwnerEnrollment",
     "OwnerInvitation",
+    "OwnerLoginChallenge",
     "OwnerMembership",
+    "OwnerPortalSession",
     "PlatformAuditLog",
     "PlatformLoginChallenge",
     "PlatformTotp",
