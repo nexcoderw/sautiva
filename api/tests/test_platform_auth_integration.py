@@ -7,7 +7,7 @@ from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import Config
@@ -827,9 +827,15 @@ def test_organization_registration_owner_delivery_and_activation(client, monkeyp
     assert client.post(
         f"{invitation_path}/delivery", json={}, headers=authorized
     ).json() == {"status": "QUEUED"}
-    assert client.portal.call(
-        delivery.process_next, client.app.state.database, settings
-    )
+
+    async def process_invitation(invitation_id):
+        return await delivery.process_next(
+            client.app.state.database, settings, invitation_id=invitation_id
+        )
+
+    assert not client.portal.call(process_invitation, uuid4())
+    assert not sent
+    assert client.portal.call(process_invitation, UUID(invitation["id"]))
     assert not client.portal.call(
         delivery.process_next, client.app.state.database, settings
     )
