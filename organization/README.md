@@ -1,36 +1,33 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sautiva Organization Portal
 
-## Getting Started
+The portal serves organization owners. The sign-in screen and workspace shell
+follow Akiba Organization Portal and use Sautiva’s primary color.
 
-First, run the development server:
+## Local development
 
-```bash
+Apply the API migrations to your development database, then start the monorepo.
+
+```sh
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [the organization portal](http://localhost:4001). For a custom origin, copy
+`.env.local.example` to `.env.local` and set `SAUTIVA_ORGANIZATION_ORIGIN` and
+`SAUTIVA_API_ORIGIN`. The API’s `OWNER_INVITATION_PORTAL_ORIGIN` must match the
+portal origin in invitation emails. Use a separate HTTPS hostname for the portal
+and admin in production.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Owner onboarding
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. In Admin, register an organization, create an owner invitation, and request
+   delivery.
+2. Open the emailed link, set or confirm the account password, then verify the
+   emailed code and accept the invitation.
+3. In Admin, activate the organization.
+4. In the portal, sign in with the owner’s email and password, then enter the new
+   email code. Owners with multiple active organizations can specify the
+   organization’s subdomain when prompted. The workspace session is scoped to
+   the selected organization.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See the [API setup](../api/README.md) for database migrations, the Resend
+configuration, and the delivery worker.
