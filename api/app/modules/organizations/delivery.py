@@ -20,6 +20,7 @@ from app.modules.organizations.models import (
     OwnerInvitation,
 )
 from app.modules.organizations.service import INVITATION_ELIGIBLE, audit, mutation_time
+from app.modules.organizations.tenant import organization_origin
 
 LEASE = timedelta(minutes=2)
 TOKEN_TTL = timedelta(days=7)
@@ -45,6 +46,7 @@ class Delivery:
     id: UUID
     recipient: str
     organization_name: str
+    organization_slug: str
     envelope: bytes
     claimed_at: datetime
 
@@ -175,6 +177,7 @@ async def claim(
             invitation.id,
             invitation.email,
             organization.name,
+            organization.slug,
             invitation.token_envelope,
             invitation.delivery_updated_at,
         )
@@ -222,7 +225,7 @@ async def process_next(
         outcome = Outcome.FAILED
     else:
         link = (
-            f"{settings.owner_invitation_portal_origin.rstrip('/')}/owner-invitation"
+            f"{organization_origin(settings, delivery.organization_slug)}/owner-invitation"
             f"#token={quote(token, safe='')}"
         )
         outcome = await send_email(
