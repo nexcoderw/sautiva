@@ -4,16 +4,15 @@ from uuid import UUID
 from pydantic import StringConstraints
 
 from app.core.security import MAX_PASSWORD_LENGTH
-from app.modules.organizations.schemas import RequestBody, ResponseBody, WireDate
+from app.modules.organizations.schemas import (
+    OrganizationSlug,
+    RequestBody,
+    ResponseBody,
+    WireDate,
+)
 from app.modules.users.validation import NormalizedEmail
 
 OwnerToken = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]
-OwnerSlug = Annotated[
-    str,
-    StringConstraints(
-        min_length=3, max_length=63, pattern=r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
-    ),
-]
 
 
 class Login(RequestBody):
@@ -21,7 +20,7 @@ class Login(RequestBody):
     password: Annotated[
         str, StringConstraints(min_length=1, max_length=MAX_PASSWORD_LENGTH)
     ]
-    organization_slug: OwnerSlug | None = None
+    organization_slug: OrganizationSlug | None = None
 
 
 class Verify(RequestBody):
@@ -57,3 +56,8 @@ class SessionView(ResponseBody):
     assurance: Literal["password_email_otp"] = "password_email_otp"
     expires_at: WireDate
     organizations: tuple[OrganizationAccess]
+
+
+class PortalView(ResponseBody):
+    name: str
+    slug: OrganizationSlug
